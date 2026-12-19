@@ -1,6 +1,7 @@
 name: Release builds
 
-on:
+# NOTE: quoted because bare `on` parses as boolean true in YAML 1.1.
+"on":
   push:
     tags: ["v*"]
   workflow_dispatch:

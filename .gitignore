@@ -1,0 +1,8 @@
+/target/
+*.AppImage
+AppDir/
+*.log
+.vscode/
+.idea/
+*.swp
+.claude-preview/

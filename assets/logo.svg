@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RustyCache logo">
+  <defs>
+    <linearGradient id="rc-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#252536"/>
+      <stop offset="1" stop-color="#11111b"/>
+    </linearGradient>
+    <linearGradient id="rc-gear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f74c00"/>
+      <stop offset="1" stop-color="#ce422b"/>
+    </linearGradient>
+    <linearGradient id="rc-bin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#89b4fa"/>
+      <stop offset="1" stop-color="#74a0f2"/>
+    </linearGradient>
+    <radialGradient id="rc-glow" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#89b4fa" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#89b4fa" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- rounded dark squircle background -->
+  <rect width="512" height="512" rx="112" fill="url(#rc-bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#rc-glow)"/>
+
+  <g transform="translate(256,256)">
+
+    <!-- rust-style gear teeth -->
+    <g fill="url(#rc-gear)">
+      <rect x="-27" y="-238" width="54" height="72" rx="12"/>
+      <rect x="-27" y="-238" width="54" height="72" rx="12" transform="rotate(45)"/>
+      <rect x="-27" y="-238" width="54" height="72" rx="12" transform="rotate(90)"/>
+      <rect x="-27" y="-238" width="54" height="72" rx="12" transform="rotate(135)"/>
+      <rect x="-27" y="-238" width="54" height="72" rx="12" transform="rotate(180)"/>
+      <rect x="-27" y="-238" width="54" height="72" rx="12" transform="rotate(225)"/>
+      <rect x="-27" y="-238" width="54" height="72" rx="12" transform="rotate(270)"/>
+      <rect x="-27" y="-238" width="54" height="72" rx="12" transform="rotate(315)"/>
+    </g>
+
+    <!-- gear ring -->
+    <circle r="188" fill="none" stroke="url(#rc-gear)" stroke-width="58"/>
+
+    <!-- gear bolt holes, like the rust cog -->
+    <g fill="#11111b">
+      <circle cx="0" cy="-188" r="13"/>
+      <circle cx="0" cy="-188" r="13" transform="rotate(45)"/>
+      <circle cx="0" cy="-188" r="13" transform="rotate(90)"/>
+      <circle cx="0" cy="-188" r="13" transform="rotate(135)"/>
+      <circle cx="0" cy="-188" r="13" transform="rotate(180)"/>
+      <circle cx="0" cy="-188" r="13" transform="rotate(225)"/>
+      <circle cx="0" cy="-188" r="13" transform="rotate(270)"/>
+      <circle cx="0" cy="-188" r="13" transform="rotate(315)"/>
+    </g>
+
+    <!-- dark center disc -->
+    <circle r="152" fill="#181825"/>
+    <circle r="152" fill="none" stroke="#313244" stroke-width="6"/>
+
+    <!-- the cache bin: lid, tapered body, slots -->
+    <g>
+      <rect x="-84" y="-92" width="168" height="28" rx="9" fill="url(#rc-bin)"/>
+      <rect x="-14" y="-104" width="28" height="16" rx="6" fill="url(#rc-bin)"/>
+      <path d="M -66 -48 h 132 l -13 124 a 18 18 0 0 1 -18 16 h -70 a 18 18 0 0 1 -18 -16 z"
+            fill="url(#rc-bin)"/>
+      <g fill="#181825">
+        <rect x="-44" y="-30" width="14" height="96" rx="7"/>
+        <rect x="-7"  y="-30" width="14" height="96" rx="7"/>
+        <rect x="30"  y="-30" width="14" height="96" rx="7"/>
+      </g>
+    </g>
+
+    <!-- sparkle: freshly swept -->
+    <path d="M 118 -118 l 7 22 22 7 -22 7 -7 22 -7 -22 -22 -7 22 -7 z" fill="#f9e2af"/>
+    <path d="M -138 96 l 4.5 14 14 4.5 -14 4.5 -4.5 14 -4.5 -14 -14 -4.5 14 -4.5 z" fill="#a6e3a1"/>
+  </g>
+</svg>

@@ -1,0 +1,10 @@
+[package]
+name = "rustycache"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+dirs = "7.0.0"
+eframe = { version = "0.38.1", features = ["glow"] }
+trash = "5.4.2"
+walkdir = "3.1.1"

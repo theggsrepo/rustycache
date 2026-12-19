@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RustyCache
+GenericName=Cache Cleaner
+Comment=Scan and clean user and package caches with dry-run and trash support
+Comment[tr]=Kullanıcı ve paket önbelleklerini tarar; dry-run ve çöp kutusu desteğiyle temizler
+Keywords=cache;clean;cleaner;pacman;trash;disk;
+Keywords[tr]=önbellek;temizle;temizlik;pacman;çöp;dolap;disk;
+Exec=rustycache
+Icon=rustycache
+Terminal=false
+Categories=System;Utility;FileTools;
+StartupNotify=true
+StartupWMClass=rustycache

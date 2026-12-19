@@ -1,0 +1,1032 @@
+//! Application UI: eframe/egui, modern dark theme, English UI.
+//!
+//! - Top: app title, a card with the selected total size, and a filled
+//!   accent **Scan** button.
+//! - Middle: toolbar (**Select All / Clear Selection / counter**) and the
+//!   target list grouped into **Default Caches**, **Other ~/.cache
+//!   Folders** and **System (Read-only)**; each target is an equal-height
+//!   card with a checkbox, name, path, size, a proportional size bar,
+//!   file count and colored status pills.
+//! - Bottom: **Dry-run** (on by default, with an amber PREVIEW pill),
+//!   **Trash / Permanent** method, the primary **Clean Selected** button
+//!   (amber when previewing, red for permanent deletes) and the secondary
+//!   **Trim Pacman Cache** button, plus a rounded status strip.
+//! - A confirmation dialog is always required before cleaning.
+//!
+//! Scanning and cleaning run on background threads; the UI polls the
+//! channels with `try_recv` every frame and never freezes.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+use std::time::Duration;
+
+use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Vec2};
+
+use crate::cleaner::{self, CleanError, CleanOptions, CleanResult, DeleteMode};
+use crate::scanner::{self, ScanEvent, ScanResult};
+use crate::targets::{self, Target, TargetKind};
+
+// ----------------------------------------------------------------------
+// Palette (dark, Catppuccin-inspired)
+// ----------------------------------------------------------------------
+
+/// Window background.
+const BG: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x2e);
+/// Top/bottom panels.
+const PANEL: Color32 = Color32::from_rgb(0x18, 0x18, 0x25);
+/// Cards.
+const CARD: Color32 = Color32::from_rgb(0x25, 0x25, 0x36);
+/// Hovered cards.
+const CARD_HOVER: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x3d);
+/// Borders / tracks.
+const BORDER: Color32 = Color32::from_rgb(0x31, 0x32, 0x44);
+/// Primary text.
+const TEXT: Color32 = Color32::from_rgb(0xcd, 0xd6, 0xf4);
+/// Secondary text.
+const MUTED: Color32 = Color32::from_rgb(0x93, 0x99, 0xb2);
+/// Accent (blue).
+const ACCENT: Color32 = Color32::from_rgb(0x89, 0xb4, 0xfa);
+/// Success (green).
+const OK: Color32 = Color32::from_rgb(0xa6, 0xe3, 0xa1);
+/// Warning (amber).
+const WARN: Color32 = Color32::from_rgb(0xf9, 0xe2, 0xaf);
+/// Danger (red).
+const DANGER: Color32 = Color32::from_rgb(0xf3, 0x8b, 0xa8);
+
+// Dim pill backgrounds (hue-matched to the text colors above).
+const WARN_BG: Color32 = Color32::from_rgb(0x45, 0x3f, 0x2c);
+const DANGER_BG: Color32 = Color32::from_rgb(0x4a, 0x32, 0x40);
+const ACCENT_BG: Color32 = Color32::from_rgb(0x2f, 0x3b, 0x52);
+const OK_BG: Color32 = Color32::from_rgb(0x31, 0x3f, 0x38);
+const CRUST: Color32 = Color32::from_rgb(0x11, 0x11, 0x1b);
+
+/// Uniform height range of every target card, so all cards render the
+/// same compact size (two-line name/path content) regardless of their
+/// contents — and never stretch to the available viewport height.
+const CARD_MIN_HEIGHT: f32 = 52.0;
+const CARD_MAX_HEIGHT: f32 = 60.0;
+
+/// Maximum content width of the "SELECTED TOTAL" card in the top bar,
+/// so it wraps its content instead of filling the whole header.
+const TOTAL_CARD_MAX_WIDTH: f32 = 240.0;
+
+// ----------------------------------------------------------------------
+// UI strings (English)
+// ----------------------------------------------------------------------
+
+/// Static UI strings.
+struct Strings {
+    subtitle: &'static str,
+    scan: &'static str,
+    scanning: &'static str,
+    total_label: &'static str,
+    unscanned_hint: &'static str,
+    tip_unscanned: &'static str,
+    select_all: &'static str,
+    clear_sel: &'static str,
+    g_default: &'static str,
+    g_cache: &'static str,
+    g_system: &'static str,
+    st_pending: &'static str,
+    st_scanning: &'static str,
+    st_missing: &'static str,
+    st_ready: &'static str,
+    st_readonly: &'static str,
+    tip_lock: &'static str,
+    tip_missing: &'static str,
+    tip_denied: &'static str,
+    dry_run: &'static str,
+    dry_run_tip: &'static str,
+    preview: &'static str,
+    method: &'static str,
+    m_trash: &'static str,
+    m_permanent: &'static str,
+    clean: &'static str,
+    clean_preview: &'static str,
+    clean_permanent: &'static str,
+    clean_disabled_tip: &'static str,
+    pacman: &'static str,
+    confirm_title: &'static str,
+    row_targets: &'static str,
+    row_total: &'static str,
+    row_method: &'static str,
+    warn_dry: &'static str,
+    warn_perm: &'static str,
+    warn_trash: &'static str,
+    cancel: &'static str,
+    yes: &'static str,
+    initial: &'static str,
+    no_selection: &'static str,
+    job_died: &'static str,
+}
+
+/// All UI strings (English).
+const TEXTS: Strings = Strings {
+    subtitle: "Blazing-fast, safe cache cleaning — dry-run first, trash by default.",
+    scan: "Scan",
+    scanning: "Scanning…",
+    total_label: "SELECTED TOTAL",
+    unscanned_hint: "some targets not scanned yet",
+    tip_unscanned: "Some of the selected targets have not been scanned yet; the total may be incomplete.",
+    select_all: "Select All",
+    clear_sel: "Clear Selection",
+    g_default: "Default Caches",
+    g_cache: "Other ~/.cache Folders",
+    g_system: "System (Read-only)",
+    st_pending: "not scanned",
+    st_scanning: "scanning…",
+    st_missing: "missing",
+    st_ready: "ready",
+    st_readonly: "read-only",
+    tip_lock: "This target is shown for its size only; it cannot be deleted here",
+    tip_missing: "The target directory does not exist on disk.",
+    tip_denied: "Some files could not be read (permission denied); the size may be incomplete.",
+    dry_run: "Dry-run (preview, delete nothing)",
+    dry_run_tip: "While enabled nothing is deleted; only a report of what would be cleaned",
+    preview: "PREVIEW",
+    method: "Method:",
+    m_trash: "Trash",
+    m_permanent: "Permanent",
+    clean: "Clean Selected",
+    clean_preview: "Preview Clean",
+    clean_permanent: "Delete Permanently",
+    clean_disabled_tip: "Select targets to clean, or wait for the scan to finish",
+    pacman: "Trim Pacman Cache (keep 2)",
+    confirm_title: "Confirm Deletion",
+    row_targets: "Targets",
+    row_total: "Total size",
+    row_method: "Method",
+    warn_dry: "Dry-run is on: nothing will be deleted, only reported.",
+    warn_perm: "Permanent deletion: cannot be undone!",
+    warn_trash: "Files will be moved to the trash (recoverable).",
+    cancel: "Cancel",
+    yes: "Yes, Clean",
+    initial: "Scanning your caches…",
+    no_selection: "No targets selected.",
+    job_died: "The job ended unexpectedly.",
+};
+
+// ----------------------------------------------------------------------
+// State
+// ----------------------------------------------------------------------
+
+/// UI state of a single target.
+struct TargetState {
+    target: Target,
+    /// Checkbox state.
+    selected: bool,
+    /// Scan state.
+    status: ScanStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ScanStatus {
+    /// Not scanned yet.
+    Pending,
+    /// Scan in progress; last reported intermediate values.
+    Scanning { files: u64, size: u64 },
+    /// Scan finished.
+    Done { size: u64, files: u64, errors: u64, missing: bool },
+}
+
+/// One-shot result of a background job (cleaning / pacman).
+enum JobResult {
+    Clean(Vec<(String, Result<CleanResult, CleanError>)>),
+    Pacman(Result<std::process::ExitStatus, cleaner::PacmanCleanError>),
+}
+
+/// The application.
+pub struct App {
+    states: Vec<TargetState>,
+    /// Scan channel; `Some` means a scan is running.
+    scan_rx: Option<Receiver<ScanEvent>>,
+    /// Clean/pacman job channel; `Some` means a job is running.
+    job_rx: Option<Receiver<JobResult>>,
+    /// Dry-run (on by default).
+    dry_run: bool,
+    /// Delete mode (default: trash).
+    mode: DeleteMode,
+    /// Is the confirmation dialog open?
+    confirm_open: bool,
+    /// Summary of the last operation.
+    summary: String,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        apply_theme(&cc.egui_ctx);
+
+        let states = targets::collect_targets()
+            .into_iter()
+            .map(|target| TargetState {
+                selected: target.selected_by_default(),
+                status: ScanStatus::Pending,
+                target,
+            })
+            .collect();
+
+        let mut app = Self {
+            states,
+            scan_rx: None,
+            job_rx: None,
+            dry_run: true,
+            mode: DeleteMode::Trash,
+            confirm_open: false,
+            summary: TEXTS.initial.to_string(),
+        };
+
+        // Auto-scan as soon as the app opens.
+        app.start_scan();
+
+        app
+    }
+
+    fn busy(&self) -> bool {
+        self.job_rx.is_some()
+    }
+
+    fn scanning(&self) -> bool {
+        self.scan_rx.is_some()
+    }
+
+    /// Indices of the selected, deletable targets.
+    fn selected_indices(&self) -> Vec<usize> {
+        self.states
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.target.deletable() && s.selected)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Total size of the selected, scanned and present targets.
+    fn selected_size(&self) -> u64 {
+        self.states
+            .iter()
+            .filter(|s| s.selected && s.target.deletable())
+            .filter(|s| matches!(s.status, ScanStatus::Done { missing: false, .. }))
+            .map(|s| match &s.status {
+                ScanStatus::Done { size, .. } => *size,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// True if any selected target has not been scanned yet.
+    fn selected_unscanned(&self) -> bool {
+        self.states.iter().any(|s| {
+            s.selected && s.target.deletable() && matches!(s.status, ScanStatus::Pending)
+        })
+    }
+
+    // ------------------------------------------------------------------
+    // Background jobs
+    // ------------------------------------------------------------------
+
+    fn start_scan(&mut self) {
+        let paths: Vec<PathBuf> = self.states.iter().map(|s| s.target.path.clone()).collect();
+        for s in &mut self.states {
+            s.status = ScanStatus::Pending;
+        }
+        self.scan_rx = Some(scanner::spawn_scan(paths));
+    }
+
+    /// Polls the channel; puts it back when empty, closes it when done.
+    fn poll_scan(&mut self) {
+        let Some(rx) = self.scan_rx.take() else { return };
+        let mut keep = true;
+        loop {
+            match rx.try_recv() {
+                Ok(ScanEvent::Progress { path, files, size }) => {
+                    if let Some(s) = self.state_mut(&path) {
+                        s.status = ScanStatus::Scanning { files, size };
+                    }
+                }
+                Ok(ScanEvent::Finished(result)) => {
+                    let ScanResult {
+                        path,
+                        size,
+                        files,
+                        errors,
+                        missing,
+                        ..
+                    } = result;
+                    if let Some(s) = self.state_mut(&path) {
+                        s.status = ScanStatus::Done {
+                            size,
+                            files,
+                            errors,
+                            missing,
+                        };
+                    }
+                }
+                Ok(ScanEvent::Done) => {
+                    keep = false;
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    keep = false;
+                    break;
+                }
+            }
+        }
+        if keep {
+            self.scan_rx = Some(rx);
+        }
+    }
+
+    fn state_mut(&mut self, path: &Path) -> Option<&mut TargetState> {
+        self.states.iter_mut().find(|s| s.target.path == path)
+    }
+
+    /// Cleans the selected targets in the background, after confirmation.
+    fn start_clean(&mut self) {
+        let selected: Vec<(PathBuf, String)> = self
+            .selected_indices()
+            .into_iter()
+            .map(|i| {
+                let t = &self.states[i].target;
+                (t.path.clone(), t.label())
+            })
+            .collect();
+
+        if selected.is_empty() {
+            self.summary = TEXTS.no_selection.to_string();
+            return;
+        }
+
+        let opts = CleanOptions {
+            mode: self.mode,
+            dry_run: self.dry_run,
+        };
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut results = Vec::with_capacity(selected.len());
+            for (path, label) in selected {
+                let res = cleaner::clean(&path, &opts);
+                results.push((label, res));
+            }
+            let _ = tx.send(JobResult::Clean(results));
+        });
+        self.job_rx = Some(rx);
+    }
+
+    /// Starts trimming the pacman cache in the background.
+    fn start_pacman(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let res = cleaner::clean_pacman_pkg_cache();
+            let _ = tx.send(JobResult::Pacman(res));
+        });
+        self.job_rx = Some(rx);
+    }
+
+    fn poll_job(&mut self) {
+        let Some(rx) = self.job_rx.take() else { return };
+        match rx.try_recv() {
+            Ok(JobResult::Clean(results)) => {
+                self.summary = summarize_clean(&results, self.dry_run);
+            }
+            Ok(JobResult::Pacman(res)) => {
+                self.summary = summarize_pacman(res);
+            }
+            // The job has not finished yet: put the channel back.
+            Err(TryRecvError::Empty) => self.job_rx = Some(rx),
+            Err(TryRecvError::Disconnected) => {
+                self.summary = TEXTS.job_died.to_string();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // UI
+    // ------------------------------------------------------------------
+
+    fn draw(&mut self, ui: &mut egui::Ui) {
+        self.poll_scan();
+        self.poll_job();
+
+        // Comfortable spacing, inherited by all child UIs.
+        ui.style_mut().spacing.item_spacing = Vec2::new(10.0, 8.0);
+        ui.style_mut().spacing.button_padding = Vec2::new(12.0, 6.0);
+
+        // Keep the UI alive while scanning or cleaning.
+        if self.scanning() || self.busy() {
+            ui.ctx().request_repaint_after(Duration::from_millis(120));
+        }
+
+        egui::Panel::top("top_panel").show(ui, |ui| {
+            self.ui_top(ui);
+        });
+
+        egui::Panel::bottom("bottom_panel").show(ui, |ui| {
+            self.ui_bottom(ui);
+        });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(12)))
+            .show(ui, |ui| {
+                self.ui_list(ui);
+            });
+
+        self.ui_confirm(ui.ctx());
+    }
+
+    /// Top strip: title + description on the left; selected-total card and
+    /// the filled Scan button on the right.
+    fn ui_top(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    // Two-tone wordmark: "Rusty" + accent "Cache" + version pill.
+                    ui.heading(egui::RichText::new("Rusty").strong().color(TEXT));
+                    ui.heading(egui::RichText::new("Cache").strong().color(ACCENT));
+                    ui.add_space(6.0);
+                    pill(ui, "v1.0", ACCENT_BG, ACCENT);
+                });
+                ui.label(egui::RichText::new(TEXTS.subtitle).small().color(MUTED));
+            });
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Primary Scan button (rightmost).
+                let can_scan = !self.scanning() && !self.busy();
+                let scan_btn =
+                    egui::Button::new(egui::RichText::new(TEXTS.scan).strong().color(BG))
+                        .fill(ACCENT)
+                        .corner_radius(CornerRadius::same(8));
+                if ui.add_enabled(can_scan, scan_btn).clicked() {
+                    self.start_scan();
+                }
+
+                if self.scanning() {
+                    ui.spinner();
+                    ui.label(egui::RichText::new(TEXTS.scanning).small().color(ACCENT));
+                }
+
+                // Selected-total card.
+                egui::Frame::new()
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(egui::Margin::symmetric(14, 8))
+                    .show(ui, |ui| {
+                        // Wrap the content width: without this cap the
+                        // inner vertical layout justifies its labels to
+                        // the full remaining header width.
+                        ui.set_max_width(TOTAL_CARD_MAX_WIDTH);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                egui::RichText::new(TEXTS.total_label).small().color(MUTED),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(human_bytes(self.selected_size()))
+                                        .strong()
+                                        .size(19.0)
+                                        .color(ACCENT),
+                                );
+                                if self.selected_unscanned() {
+                                    ui.label(
+                                        egui::RichText::new(TEXTS.unscanned_hint)
+                                            .small()
+                                            .color(WARN),
+                                    )
+                                    .on_hover_text(TEXTS.tip_unscanned);
+                                }
+                            });
+                        });
+                    });
+            });
+        });
+        ui.add_space(4.0);
+    }
+
+    /// Middle section: toolbar + grouped target cards.
+    fn ui_list(&mut self, ui: &mut egui::Ui) {
+        // Compact toolbar.
+        ui.horizontal(|ui| {
+            if ui.button(TEXTS.select_all).clicked() {
+                for s in &mut self.states {
+                    if s.target.deletable() {
+                        s.selected = true;
+                    }
+                }
+            }
+            if ui.button(TEXTS.clear_sel).clicked() {
+                for s in &mut self.states {
+                    s.selected = false;
+                }
+            }
+            ui.separator();
+            let deletable = self.states.iter().filter(|s| s.target.deletable()).count();
+            let chosen = self
+                .states
+                .iter()
+                .filter(|s| s.target.deletable() && s.selected)
+                .count();
+            ui.label(
+                egui::RichText::new(format!("{chosen} / {deletable} selected"))
+                    .small()
+                    .color(MUTED),
+            );
+        });
+        ui.add_space(6.0);
+
+        // Largest scanned target, for the proportional size bars.
+        let max_size = self
+            .states
+            .iter()
+            .filter_map(|s| match &s.status {
+                ScanStatus::Done {
+                    size,
+                    missing: false,
+                    ..
+                } => Some(*size),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let groups: [(TargetKind, &str); 3] = [
+                (TargetKind::DefaultSelected, TEXTS.g_default),
+                (TargetKind::DefaultUnselected, TEXTS.g_cache),
+                (TargetKind::SizeOnly, TEXTS.g_system),
+            ];
+            for (kind, title) in groups {
+                let indices: Vec<usize> = self
+                    .states
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.target.kind == kind)
+                    .map(|(i, _)| i)
+                    .collect();
+                if indices.is_empty() {
+                    continue;
+                }
+
+                // Group header.
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(title).strong().color(MUTED));
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "· {} {}",
+                            indices.len(),
+                            if indices.len() == 1 { "target" } else { "targets" }
+                        ))
+                        .small()
+                        .color(MUTED),
+                    );
+                });
+                ui.add_space(4.0);
+
+                for i in indices {
+                    self.ui_target_card(ui, i, max_size);
+                    ui.add_space(4.0);
+                }
+            }
+            ui.add_space(6.0);
+        });
+    }
+
+    /// One target card: fixed minimum height so every card (thumbnails
+    /// included) renders the same size, with a hover highlight.
+    fn ui_target_card(&mut self, ui: &mut egui::Ui, idx: usize, max_size: u64) {
+        let mut prep = egui::Frame::new()
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .begin(ui);
+
+        {
+            let card = &mut prep.content_ui;
+            card.set_min_width(card.available_width());
+            // Compact, equal height for all cards: clamp both min and max
+            // so `Frame::begin`'s viewport-sized `max_rect` (from the
+            // ScrollArea) can never stretch a row vertically.
+            card.set_height_range(CARD_MIN_HEIGHT..=CARD_MAX_HEIGHT);
+
+            let TargetState {
+                target,
+                selected,
+                status,
+            } = self.states.get_mut(idx).expect("target state");
+            let status = status.clone();
+
+            card.horizontal_top(|ui| {
+                // Checkbox (hidden for read-only targets).
+                if target.deletable() {
+                    ui.add(egui::Checkbox::new(&mut *selected, ""));
+                } else {
+                    ui.label(egui::RichText::new("🔒").small())
+                        .on_hover_text(TEXTS.tip_lock);
+                }
+                ui.add_space(8.0);
+
+                // Name + full path.
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new(name_of(&target.path)).strong().color(TEXT));
+                    ui.label(egui::RichText::new(target.label()).small().color(MUTED));
+                });
+
+                // Right side: pills, file count, size.
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    match &status {
+                        ScanStatus::Pending => {
+                            pill(ui, TEXTS.st_pending, BORDER, MUTED);
+                        }
+                        ScanStatus::Scanning { .. } => {
+                            pill(ui, TEXTS.st_scanning, ACCENT_BG, ACCENT);
+                            ui.spinner();
+                        }
+                        ScanStatus::Done {
+                            size,
+                            files,
+                            errors,
+                            missing,
+                        } => {
+                            if *missing {
+                                pill(ui, TEXTS.st_missing, BORDER, MUTED)
+                                    .on_hover_text(TEXTS.tip_missing);
+                            } else {
+                                if *errors > 0 {
+                                    pill(ui, &format!("{errors} access denied"), WARN_BG, WARN)
+                                        .on_hover_text(TEXTS.tip_denied);
+                                } else if target.deletable() {
+                                    pill(ui, TEXTS.st_ready, OK_BG, OK);
+                                } else {
+                                    pill(ui, TEXTS.st_readonly, BORDER, MUTED);
+                                }
+                                ui.label(
+                                    egui::RichText::new(format!("{files} files"))
+                                        .small()
+                                        .color(MUTED),
+                                );
+                                ui.label(
+                                    egui::RichText::new(human_bytes(*size))
+                                        .strong()
+                                        .size(16.0)
+                                        .color(ACCENT),
+                                );
+                            }
+                        }
+                    }
+                });
+            });
+
+            // Proportional size bar (relative to the largest target).
+            if let ScanStatus::Done {
+                size,
+                missing: false,
+                ..
+            } = &status
+            {
+                if max_size > 0 && *size > 0 {
+                    card.add_space(4.0);
+                    size_bar(card, *size as f32 / max_size as f32);
+                }
+            }
+        }
+
+        // Hover highlight (drawn behind the content).
+        let response = prep.allocate_space(ui);
+        if response.hovered() {
+            prep.frame.fill = CARD_HOVER;
+        }
+        prep.paint(ui);
+    }
+
+    /// Bottom strip, two rows: controls + status bar.
+    fn ui_bottom(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(4.0);
+
+        // Row 1: dry-run, method, buttons.
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.dry_run, TEXTS.dry_run)
+                .on_hover_text(TEXTS.dry_run_tip);
+            if self.dry_run {
+                pill(ui, TEXTS.preview, WARN_BG, WARN);
+            }
+            ui.separator();
+            ui.label(egui::RichText::new(TEXTS.method).color(MUTED));
+            ui.radio_value(&mut self.mode, DeleteMode::Trash, TEXTS.m_trash);
+            ui.radio_value(&mut self.mode, DeleteMode::Permanent, TEXTS.m_permanent);
+
+            let has_selection = !self.selected_indices().is_empty();
+            let can_clean = has_selection && !self.busy() && !self.scanning();
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Primary clean button (rightmost); color reflects the mode.
+                let (fill, label) = if self.dry_run {
+                    (WARN, TEXTS.clean_preview)
+                } else if self.mode == DeleteMode::Permanent {
+                    (DANGER, TEXTS.clean_permanent)
+                } else {
+                    (ACCENT, TEXTS.clean)
+                };
+                let btn = egui::Button::new(egui::RichText::new(label).strong().color(BG))
+                    .fill(fill)
+                    .corner_radius(CornerRadius::same(8));
+                if ui
+                    .add_enabled(can_clean, btn)
+                    .on_disabled_hover_text(TEXTS.clean_disabled_tip)
+                    .clicked()
+                {
+                    self.confirm_open = true;
+                }
+
+                // Secondary pacman button.
+                if ui
+                    .add_enabled(!self.busy(), egui::Button::new(TEXTS.pacman))
+                    .clicked()
+                {
+                    self.start_pacman();
+                }
+            });
+        });
+        ui.add_space(6.0);
+
+        // Row 2: rounded status strip.
+        egui::Frame::new()
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
+            });
+        ui.add_space(2.0);
+    }
+
+    /// Deletion confirmation dialog (modal).
+    fn ui_confirm(&mut self, ctx: &egui::Context) {
+        if !self.confirm_open {
+            return;
+        }
+
+        let selected = self.selected_indices();
+        let count = selected.len();
+        let total = self.selected_size();
+        let mode_str = match self.mode {
+            DeleteMode::Trash => TEXTS.m_trash,
+            DeleteMode::Permanent => TEXTS.m_permanent,
+        };
+
+        let mut open = self.confirm_open;
+        let mut close = false;
+        egui::Window::new(TEXTS.confirm_title)
+            .id(egui::Id::unique("confirm_dialog"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                // Tidy summary.
+                egui::Grid::new("confirm_summary")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new(TEXTS.row_targets).color(MUTED));
+                        ui.label(egui::RichText::new(count.to_string()).strong().color(TEXT));
+                        ui.end_row();
+                        ui.label(egui::RichText::new(TEXTS.row_total).color(MUTED));
+                        ui.label(
+                            egui::RichText::new(human_bytes(total))
+                                .strong()
+                                .size(16.0)
+                                .color(ACCENT),
+                        );
+                        ui.end_row();
+                        ui.label(egui::RichText::new(TEXTS.row_method).color(MUTED));
+                        ui.label(egui::RichText::new(mode_str).strong().color(TEXT));
+                        ui.end_row();
+                    });
+
+                ui.add_space(8.0);
+
+                // Colored warning box.
+                let (bg, fg, msg) = if self.dry_run {
+                    (WARN_BG, WARN, TEXTS.warn_dry)
+                } else if self.mode == DeleteMode::Permanent {
+                    (DANGER_BG, DANGER, TEXTS.warn_perm)
+                } else {
+                    (ACCENT_BG, ACCENT, TEXTS.warn_trash)
+                };
+                egui::Frame::new()
+                    .fill(bg)
+                    .stroke(Stroke::new(1.0, fg))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.label(egui::RichText::new(msg).color(fg));
+                    });
+
+                ui.add_space(10.0);
+
+                // Right-aligned, balanced buttons.
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let yes_fill = if self.dry_run {
+                        WARN
+                    } else if self.mode == DeleteMode::Permanent {
+                        DANGER
+                    } else {
+                        ACCENT
+                    };
+                    let yes = egui::Button::new(egui::RichText::new(TEXTS.yes).strong().color(BG))
+                        .fill(yes_fill)
+                        .corner_radius(CornerRadius::same(8));
+                    if ui.add(yes).clicked() {
+                        close = true;
+                        self.start_clean();
+                    }
+                    if ui.button(TEXTS.cancel).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        self.confirm_open = open && !close;
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+// ----------------------------------------------------------------------
+// Theme
+// ----------------------------------------------------------------------
+
+/// Applies the modern dark theme (Catppuccin-inspired palette).
+fn apply_theme(ctx: &egui::Context) {
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = PANEL;
+    v.window_fill = CARD;
+    v.window_stroke = Stroke::new(1.0, BORDER);
+    v.window_corner_radius = CornerRadius::same(10);
+    v.faint_bg_color = CARD;
+    v.extreme_bg_color = CRUST;
+    v.hyperlink_color = ACCENT;
+    v.warn_fg_color = WARN;
+    v.error_fg_color = DANGER;
+    v.selection.bg_fill = ACCENT_BG;
+    v.selection.stroke = Stroke::new(1.0, ACCENT);
+
+    v.widgets.noninteractive.weak_bg_fill = PANEL;
+    v.widgets.noninteractive.bg_fill = PANEL;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.noninteractive.corner_radius = CornerRadius::same(8);
+
+    v.widgets.inactive.weak_bg_fill = CARD;
+    v.widgets.inactive.bg_fill = CARD;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.inactive.corner_radius = CornerRadius::same(8);
+
+    v.widgets.hovered.weak_bg_fill = BORDER;
+    v.widgets.hovered.bg_fill = BORDER;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.2, TEXT);
+    v.widgets.hovered.corner_radius = CornerRadius::same(8);
+
+    v.widgets.active.weak_bg_fill = BORDER;
+    v.widgets.active.bg_fill = BORDER;
+    v.widgets.active.bg_stroke = Stroke::new(1.2, ACCENT);
+    v.widgets.active.fg_stroke = Stroke::new(1.3, TEXT);
+    v.widgets.active.corner_radius = CornerRadius::same(8);
+
+    v.widgets.open = v.widgets.hovered;
+
+    ctx.set_visuals(v);
+}
+
+// ----------------------------------------------------------------------
+// Widgets / drawing helpers
+// ----------------------------------------------------------------------
+
+/// Small colored pill (badge) with a short text.
+fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) -> egui::Response {
+    egui::Frame::new()
+        .fill(bg)
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(text).small().strong().color(fg));
+        })
+        .response
+}
+
+/// Thin proportional size bar (relative to the largest target).
+fn size_bar(ui: &mut egui::Ui, fraction: f32) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(2), BORDER);
+    let fill_w = (rect.width() * fraction.clamp(0.0, 1.0))
+        .max(4.0)
+        .min(rect.width());
+    let fill_rect = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
+    ui.painter().rect_filled(fill_rect, CornerRadius::same(2), ACCENT);
+}
+
+// ----------------------------------------------------------------------
+// Text helpers
+// ----------------------------------------------------------------------
+
+/// Short name of a target (last path component).
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+/// Human-readable byte size.
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    if bytes == 0 {
+        return String::from("0 B");
+    }
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{} B", bytes)
+    } else {
+        format!("{:.1} {}", value, UNITS[unit])
+    }
+}
+
+/// Summary text for cleaning results.
+fn summarize_clean(results: &[(String, Result<CleanResult, CleanError>)], dry_run: bool) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut total_size = 0u64;
+    let mut total_files = 0u64;
+    let mut total_errors = 0u64;
+
+    for (label, res) in results {
+        match res {
+            Ok(r) => {
+                total_size += r.size;
+                let files = if dry_run { r.files } else { r.deleted_files };
+                total_files += files;
+                total_errors += r.errors;
+
+                let state = if r.missing {
+                    String::from("missing — skipped")
+                } else if dry_run {
+                    String::from("dry-run: not deleted")
+                } else if r.errors > 0 {
+                    format!("partially deleted ({} errors)", r.errors)
+                } else {
+                    String::from("deleted")
+                };
+                lines.push(format!(
+                    "• {}: {} — {} ({} files)",
+                    label,
+                    human_bytes(r.size),
+                    state,
+                    files
+                ));
+            }
+            Err(e) => lines.push(format!("• {}: FAILED — {}", label, e)),
+        }
+    }
+
+    let mut out = lines.join("\n");
+    out.push_str(&format!(
+        "\nTotal: {} • {} files",
+        human_bytes(total_size),
+        total_files
+    ));
+    if total_errors > 0 {
+        out.push_str(&format!(" • {total_errors} errors skipped"));
+    }
+    if dry_run {
+        out.push_str("\n(Dry-run was on: nothing was deleted.)");
+    }
+    out
+}
+
+/// Summary text for the pacman trim job.
+fn summarize_pacman(res: Result<std::process::ExitStatus, cleaner::PacmanCleanError>) -> String {
+    match res {
+        Ok(status) if status.success() => String::from(
+            "Pacman cache trimmed: the last 2 versions of each package were kept.",
+        ),
+        Ok(status) => format!(
+            "paccache failed (exit code: {})",
+            status.code().unwrap_or(-1)
+        ),
+        Err(e) => format!("Could not trim the pacman cache: {e}"),
+    }
+}

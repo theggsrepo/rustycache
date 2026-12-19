@@ -45,7 +45,7 @@ Permission-denied and missing paths are skipped and counted — a scan never fai
 Requirements: Rust (2021 edition), a C compiler for `eframe`/glow.
 
 ```sh
-git clone https://github.com/wectorlion-lang/rustycache.git
+git clone https://github.com/theggsrepo/rustycache.git
 cd rustycache
 cargo build --release
 ./target/release/rustycache

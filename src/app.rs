@@ -209,6 +209,8 @@ pub struct App {
     mode: DeleteMode,
     /// Is the confirmation dialog open?
     confirm_open: bool,
+    /// Is the installation-guide window open?
+    help_open: bool,
     /// Summary of the last operation.
     summary: String,
 }
@@ -233,6 +235,7 @@ impl App {
             dry_run: true,
             mode: DeleteMode::Trash,
             confirm_open: false,
+            help_open: false,
             summary: TEXTS.initial.to_string(),
         };
 
@@ -432,6 +435,7 @@ impl App {
             });
 
         self.ui_confirm(ui.ctx());
+        self.ui_help(ui.ctx());
     }
 
     /// Top strip: title + description on the left; selected-total card and
@@ -445,12 +449,20 @@ impl App {
                     ui.heading(egui::RichText::new("Rusty").strong().color(TEXT));
                     ui.heading(egui::RichText::new("Cache").strong().color(ACCENT));
                     ui.add_space(6.0);
-                    pill(ui, "v2.0", ACCENT_BG, ACCENT);
+                    pill(ui, "v1.0", ACCENT_BG, ACCENT);
                 });
                 ui.label(egui::RichText::new(TEXTS.subtitle).small().color(MUTED));
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Help / installation guide (leftmost in the right group).
+                if ui
+                    .add(egui::Button::new(egui::RichText::new("Help").small().color(TEXT)))
+                    .clicked()
+                {
+                    self.help_open = !self.help_open;
+                }
+
                 // Primary Scan button (rightmost).
                 let can_scan = !self.scanning() && !self.busy();
                 let scan_btn =
@@ -852,6 +864,103 @@ impl App {
             });
         self.confirm_open = open && !close;
     }
+
+    /// Installation-guide window (opened from the Help button).
+    fn ui_help(&mut self, ctx: &egui::Context) {
+        if !self.help_open {
+            return;
+        }
+
+        let mut open = self.help_open;
+        egui::Window::new("Installation Guide")
+            .id(egui::Id::unique("install_guide"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(420.0)
+                    .show(ui, |ui| {
+                        guide_section(
+                            ui,
+                            "Linux — .deb (Debian, Ubuntu, …)",
+                            &[
+                                "sudo apt install ./rustycache_*_amd64.deb",
+                                "rustycache",
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "Linux — AppImage (any distro)",
+                            &[
+                                "chmod +x rustycache-*-x86_64.AppImage",
+                                "./rustycache-*-x86_64.AppImage",
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "Windows",
+                            &[
+                                "Unzip rustycache-windows-x86_64.zip",
+                                "Double-click rustycache.exe (SmartScreen: More info → Run anyway)",
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "macOS (Apple Silicon)",
+                            &[
+                                "Unzip rustycache-macos-aarch64.zip",
+                                "Move RustyCache.app to Applications",
+                                "First run: right-click → Open (Gatekeeper bypass)",
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "FreeBSD",
+                            &[
+                                "tar xzf rustycache-freebsd-amd64.tar.gz",
+                                "sudo cp rustycache /usr/local/bin/",
+                                "rustycache",
+                            ],
+                        );
+                        guide_section(
+                            ui,
+                            "Any OS — build from source",
+                            &[
+                                "git clone https://github.com/theggsrepo/rustycache.git",
+                                "cd rustycache && cargo build --release",
+                            ],
+                        );
+                    });
+            });
+        self.help_open = open;
+    }
+}
+
+/// One section of the installation guide: heading + command lines.
+fn guide_section(ui: &mut egui::Ui, title: &str, lines: &[&str]) {
+    ui.label(egui::RichText::new(title).strong().color(ACCENT));
+    ui.add_space(2.0);
+    for line in lines {
+        egui::Frame::new()
+            .fill(CRUST)
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(if line.starts_with(' ') {
+                        line.trim_start()
+                    } else {
+                        line
+                    })
+                    .monospace()
+                    .small()
+                    .color(TEXT),
+                );
+            });
+    }
+    ui.add_space(8.0);
 }
 
 impl eframe::App for App {

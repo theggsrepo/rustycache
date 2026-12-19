@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 const EXCLUDED_HOME_RELATIVE: &[&str] = &[".claude", ".config", ".local/share"];
 
 /// Varsayılan olarak seçili gelen hedefler (ev dizinine göreli).
-#[cfg(target_os = "linux")]
+/// Linux/FreeBSD ve diğer unix'lerde `~/.cache` düzeni geçerlidir.
+#[cfg(all(unix, not(target_os = "macos")))]
 const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".cache/thumbnails",
     ".cache/paru/clone",
@@ -27,7 +28,7 @@ const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
 
 /// Windows/macOS: yalnızca her platformda gerçekten var olan araç
 /// önbellekleri varsayılan seçilidir.
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".cargo/registry/cache",
     ".cargo/registry/src",
@@ -37,6 +38,10 @@ const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
 /// Yalnızca boyut gösterilen sistem hedefi (yalnızca Linux).
 #[cfg(target_os = "linux")]
 const PACMAN_PKG_CACHE: &str = "/var/cache/pacman/pkg";
+
+/// FreeBSD pkg önbelleği: yalnızca boyut gösterilir.
+#[cfg(target_os = "freebsd")]
+const PKG_CACHE: &str = "/var/cache/pkg";
 
 /// Hedefin arayüzde nasıl davranacağını belirler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,7 +120,7 @@ fn is_related(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
-/// Keşfedilebilir önbellek kökü: Linux'ta `~/.cache`, macOS'ta
+/// Keşfedilebilir önbellek kökü: Linux/FreeBSD'de `~/.cache`, macOS'ta
 /// `~/Library/Caches`. Windows'ta güvenilir bir karşılığı olmadığından
 /// keşif yapılmaz.
 fn cache_root() -> Option<PathBuf> {
@@ -123,11 +128,11 @@ fn cache_root() -> Option<PathBuf> {
     {
         Some(home().join("Library/Caches"))
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         Some(home().join(".cache"))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(unix))]
     {
         None
     }
@@ -190,6 +195,13 @@ pub fn collect_targets() -> Vec<Target> {
     #[cfg(target_os = "linux")]
     targets.push(Target {
         path: PathBuf::from(PACMAN_PKG_CACHE),
+        kind: TargetKind::SizeOnly,
+    });
+
+    // FreeBSD pkg önbelleği: yalnızca boyut gösterilir.
+    #[cfg(target_os = "freebsd")]
+    targets.push(Target {
+        path: PathBuf::from(PKG_CACHE),
         kind: TargetKind::SizeOnly,
     });
 

@@ -7,7 +7,7 @@
 **Blazing-fast, safe cache cleaning — dry-run first, trash by default.**
 
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v2.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v1.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
@@ -23,15 +23,71 @@ confirmation, and dry-run is on by default.**
 Grab the latest build for your platform from the
 [**Releases**](https://github.com/theggsrepo/rustycache/releases) page:
 
-| Platform | File | Install |
-|---|---|---|
-| Linux (Debian/Ubuntu) | `rustycache_<ver>_amd64.deb` | `sudo apt install ./rustycache_*.deb` |
-| Linux (any distro) | `rustycache-<ver>-x86_64.AppImage` | `chmod +x` and run |
-| Windows | `rustycache-windows-x86_64.zip` | unzip, run `rustycache.exe` |
-| macOS (Apple Silicon) | `rustycache-macos-aarch64.zip` | unzip, run `RustyCache.app` |
+| Platform | File |
+|---|---|
+| Linux (Debian/Ubuntu) | `rustycache_<ver>_amd64.deb` |
+| Linux (any distro) | `rustycache-<ver>-x86_64.AppImage` or `rustycache-<ver>-linux-x86_64.tar.gz` |
+| Windows | `rustycache-windows-x86_64.zip` (contains `rustycache.exe`) |
+| macOS (Apple Silicon) | `rustycache-macos-aarch64.zip` (contains `RustyCache.app`) |
+| FreeBSD | `rustycache-freebsd-amd64.tar.gz` |
 
-Every tag (`v*`) triggers a fresh build of all four packages via
-[GitHub Actions](.github/workflows/release.yml) on native runners.
+Every tag (`v*`) triggers a fresh build of all packages via
+[GitHub Actions](.github/workflows/release.yml) on native runners
+(FreeBSD builds in a FreeBSD VM).
+
+## Installation guide
+
+### Linux — .deb (Debian, Ubuntu, Mint, …)
+
+```sh
+sudo apt install ./rustycache_*_amd64.deb
+rustycache
+```
+
+### Linux — AppImage (Arch, CachyOS, Fedora, …)
+
+```sh
+chmod +x rustycache-*-x86_64.AppImage
+./rustycache-*-x86_64.AppImage
+```
+
+### Linux — tar.gz (any distro)
+
+```sh
+tar xzf rustycache-*-linux-x86_64.tar.gz
+sudo cp rustycache /usr/local/bin/
+```
+
+### Windows
+
+1. Unzip `rustycache-windows-x86_64.zip`.
+2. Double-click `rustycache.exe`.
+3. If SmartScreen warns: **More info → Run anyway** (the binary is unsigned).
+
+### macOS (Apple Silicon)
+
+1. Unzip `rustycache-macos-aarch64.zip`.
+2. Move `RustyCache.app` to **Applications**.
+3. First launch: right-click the app → **Open** (bypasses Gatekeeper for unsigned apps), or `xattr -cr RustyCache.app` in Terminal.
+
+### FreeBSD
+
+```sh
+tar xzf rustycache-freebsd-amd64.tar.gz
+sudo cp rustycache /usr/local/bin/
+rustycache
+```
+
+Needs X11/Wayland with OpenGL; the FreeBSD package cache (`/var/cache/pkg`) is shown read-only.
+
+### Any OS — build from source
+
+```sh
+git clone https://github.com/theggsrepo/rustycache.git
+cd rustycache
+cargo build --release
+./target/release/rustycache
+```
 
 ## Features
 
@@ -49,12 +105,12 @@ Every tag (`v*`) triggers a fresh build of all four packages via
 
 ## What it scans
 
-| Group | Linux | Windows / macOS | Default |
+| Group | Linux / FreeBSD | Windows / macOS | Default |
 |---|---|---|---|
 | Default caches | `~/.cache/thumbnails`, `~/.cache/paru/clone`, `~/.cache/yay` | — | selected |
 | Tool caches (all platforms) | `~/.cargo/registry/cache`, `~/.cargo/registry/src`, `~/.npm/_cacache` | same | selected |
 | Discovered caches | everything else under `~/.cache` | macOS: `~/Library/Caches/*` (Windows: none) | unselected |
-| System (read-only) | `/var/cache/pacman/pkg` | — | size shown only |
+| System (read-only) | Linux: `/var/cache/pacman/pkg` · FreeBSD: `/var/cache/pkg` | — | size shown only |
 
 Permission-denied and missing paths are skipped and counted — a scan never fails.
 

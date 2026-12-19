@@ -1,48 +1,76 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="160" alt="RustyCache logo"/>
+<img src="assets/logo.svg" width="140" alt="RustyCache logo"/>
 
-# RustyCache ⚡
+# RustyCache
 
 **Blazing-fast, safe cache cleaning — dry-run first, trash by default.**
 
+[![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
+[![release](https://img.shields.io/badge/release-v2.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-313244)](#downloads)
+[![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
+
+A modern dark-themed desktop GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
+cleaning caches on Linux, Windows and macOS. It scans in parallel on background threads, so the UI
+never freezes — and it is deliberately conservative: **nothing is deleted without an explicit
+confirmation, and dry-run is on by default.**
+
 </div>
 
-RustyCache is a modern dark-themed desktop GUI (built with [egui](https://github.com/emilk/egui))
-for scanning and cleaning user and package caches on Arch-based systems
-(CachyOS, Arch Linux, ...). It scans in parallel on background threads, so the
-UI never freezes, and it is deliberately conservative: nothing is deleted
-without an explicit confirmation, and dry-run is on by default.
+## Downloads
 
-![RustyCache](https://img.shields.io/badge/version-1.0-89b4fa) ![platform](https://img.shields.io/badge/platform-Linux-313244) ![license](https://img.shields.io/badge/license-MIT-a6e3a1)
+Grab the latest build for your platform from the
+[**Releases**](https://github.com/theggsrepo/rustycache/releases) page:
+
+| Platform | File | Install |
+|---|---|---|
+| Linux (Debian/Ubuntu) | `rustycache_<ver>_amd64.deb` | `sudo apt install ./rustycache_*.deb` |
+| Linux (any distro) | `rustycache-<ver>-x86_64.AppImage` | `chmod +x` and run |
+| Windows | `rustycache-windows-x86_64.zip` | unzip, run `rustycache.exe` |
+| macOS (Apple Silicon) | `rustycache-macos-aarch64.zip` | unzip, run `RustyCache.app` |
+
+Every tag (`v*`) triggers a fresh build of all four packages via
+[GitHub Actions](.github/workflows/release.yml) on native runners.
 
 ## Features
 
 - **Auto-scan on launch** — sizes, file counts and per-target status the moment the app opens.
 - **Parallel scanning** — one worker per core (capped), progress streamed over a channel; the UI never blocks.
 - **Dry-run by default** — see exactly what would be cleaned before anything happens.
-- **Trash by default** — files go to the freedesktop trash (`trash` crate); optional permanent deletion.
+- **Trash by default** — files go to the platform trash (Linux freedesktop trash, Windows Recycle Bin, macOS Trash); optional permanent deletion.
 - **Safety first**:
   - `~/.claude`, `~/.config`, `~/.local/share` are never listed or cleanable.
   - Symlinked roots are rejected; the walker never follows symlinks (`follow_links(false)`).
   - Every entry is verified to be inside the target root before deletion.
   - A confirmation dialog is always required before cleaning.
-- **Pacman cache trimming** — one click runs `pkexec paccache -rk2` (keeps the last 2 versions of each package); only offered when both `paccache` and `pkexec` are available.
+- **Pacman cache trimming** (Linux) — one click runs `pkexec paccache -rk2` (keeps the last 2 versions of each package); only offered when both `paccache` and `pkexec` are available.
 - **Modern dark UI** — Catppuccin-inspired palette, hover-highlighting cards, proportional size bars and colored status pills.
 
 ## What it scans
 
-| Group | Targets | Default |
-|---|---|---|
-| Default caches | `~/.cache/thumbnails`, `~/.cache/paru/clone`, `~/.cache/yay`, `~/.cargo/registry/cache`, `~/.cargo/registry/src`, `~/.npm/_cacache` | selected |
-| Other `~/.cache` folders | everything else under `~/.cache` | unselected |
-| System (read-only) | `/var/cache/pacman/pkg` | size shown only |
+| Group | Linux | Windows / macOS | Default |
+|---|---|---|---|
+| Default caches | `~/.cache/thumbnails`, `~/.cache/paru/clone`, `~/.cache/yay` | — | selected |
+| Tool caches (all platforms) | `~/.cargo/registry/cache`, `~/.cargo/registry/src`, `~/.npm/_cacache` | same | selected |
+| Discovered caches | everything else under `~/.cache` | macOS: `~/Library/Caches/*` (Windows: none) | unselected |
+| System (read-only) | `/var/cache/pacman/pkg` | — | size shown only |
 
 Permission-denied and missing paths are skipped and counted — a scan never fails.
 
-## Building
+## Usage
 
-Requirements: Rust (2021 edition), a C compiler for `eframe`/glow.
+1. RustyCache scans automatically on start; press **Scan** to rescan.
+2. Review the target cards (size, file count, status pills) and check what you want to clean.
+3. Leave **Dry-run** on for a preview, or turn it off:
+   - **Trash** — move to the trash (recoverable).
+   - **Permanent** — delete for good (red warning, cannot be undone).
+4. Press **Clean Selected** and confirm.
+5. (Linux) Use **Trim Pacman Cache (keep 2)** to shrink `/var/cache/pacman/pkg` via `paccache`.
+
+## Building from source
+
+Requirements: Rust (stable), a C compiler for `eframe`/glow.
 
 ```sh
 git clone https://github.com/theggsrepo/rustycache.git
@@ -57,27 +85,19 @@ Or install straight from a checkout:
 cargo install --path .
 ```
 
-### AppImage
+### Packaging scripts
 
-An AppImage packaging script is included:
+| Script | Output |
+|---|---|
+| `packaging/build-deb.sh` | `dist/rustycache_<ver>_<arch>.deb` |
+| `packaging/build-appimage.sh` | `rustycache-<ver>-<arch>.AppImage` |
 
-```sh
-./packaging/build-appimage.sh
-```
+Both check for the tools they need and explain what is missing.
+The AppImage builder downloads [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) on first
+use; the .deb builder falls back to plain `ar` + `tar` when `dpkg-deb` is unavailable (e.g. on Arch).
 
-It checks for the required tools (`cargo`, `patchelf`, `wget`/`curl`), builds a
-release binary, generates an icon if needed and produces
-`rustycache-<version>-<arch>.AppImage`.
-
-## Usage
-
-1. RustyCache scans automatically on start; press **Scan** to rescan.
-2. Review the target cards (size, file count, status pills) and check what you want to clean.
-3. Leave **Dry-run** on for a preview, or turn it off:
-   - **Trash** — move to the trash (recoverable).
-   - **Permanent** — delete for good (red warning, cannot be undone).
-4. Press **Clean Selected** and confirm.
-5. Use **Trim Pacman Cache (keep 2)** to shrink `/var/cache/pacman/pkg` via `paccache`.
+Windows and macOS packages are built by CI on native runners — see
+[release.yml](.github/workflows/release.yml).
 
 ## License
 

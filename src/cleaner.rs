@@ -19,7 +19,6 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
@@ -209,7 +208,10 @@ fn gather_stats(canonical: &Path, res: &mut CleanResult) {
                 }
                 let ft = e.file_type();
                 if ft.is_dir() {
-                    res.dirs += 1;
+                    // Kökün kendisi sayılmaz (bkz. CleanResult::dirs).
+                    if e.depth() > 0 {
+                        res.dirs += 1;
+                    }
                 } else if ft.is_file() {
                     res.files += 1;
                     res.size += e.metadata().map(|m| m.len()).unwrap_or(0);
@@ -361,7 +363,9 @@ impl std::fmt::Display for PacmanCleanError {
 impl std::error::Error for PacmanCleanError {}
 
 /// Bir çalıştırılabilir dosyayı PATH üzerinde arar; bulamazsa `None`.
+#[cfg(unix)]
 fn find_in_path(name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
     let path_var = std::env::var_os("PATH")?;
     std::env::split_paths(&path_var)
         .map(|dir| dir.join(name))
@@ -369,6 +373,23 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
             fs::metadata(candidate)
                 .map(|md| md.is_file() && md.permissions().mode() & 0o111 != 0)
                 .unwrap_or(false)
+        })
+}
+
+/// Windows sürümü: PATH'te `name` ya da `name.exe` aranır.
+#[cfg(not(unix))]
+fn find_in_path(name: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    std::env::split_paths(&path_var)
+        .map(|dir| dir.join(name))
+        .find(|candidate| {
+            let with_exe = candidate.with_extension("exe");
+            fs::metadata(candidate)
+                .map(|md| md.is_file())
+                .unwrap_or(false)
+                || fs::metadata(with_exe)
+                    .map(|md| md.is_file())
+                    .unwrap_or(false)
         })
 }
 
@@ -475,6 +496,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn symlink_root_is_rejected() {
         let dir = temp_target("symroot");
         fs::write(dir.join("f.txt"), b"x").unwrap();
@@ -503,6 +525,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn find_in_path_finds_sh_but_not_nonexistent() {
         // Linux'ta sh neredeyse her zaman PATH'tedir.
         assert!(find_in_path("sh").is_some());

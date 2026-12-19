@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 const EXCLUDED_HOME_RELATIVE: &[&str] = &[".claude", ".config", ".local/share"];
 
 /// Varsayılan olarak seçili gelen hedefler (ev dizinine göreli).
+#[cfg(target_os = "linux")]
 const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".cache/thumbnails",
     ".cache/paru/clone",
@@ -24,7 +25,17 @@ const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".npm/_cacache",
 ];
 
-/// Yalnızca boyut gösterilen sistem hedefi.
+/// Windows/macOS: yalnızca her platformda gerçekten var olan araç
+/// önbellekleri varsayılan seçilidir.
+#[cfg(not(target_os = "linux"))]
+const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
+    ".cargo/registry/cache",
+    ".cargo/registry/src",
+    ".npm/_cacache",
+];
+
+/// Yalnızca boyut gösterilen sistem hedefi (yalnızca Linux).
+#[cfg(target_os = "linux")]
 const PACMAN_PKG_CACHE: &str = "/var/cache/pacman/pkg";
 
 /// Hedefin arayüzde nasıl davranacağını belirler.
@@ -104,12 +115,33 @@ fn is_related(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
-/// `~/.cache` altındaki, varsayılan olarak seçili OLMAYAN hedefleri keşfeder.
+/// Keşfedilebilir önbellek kökü: Linux'ta `~/.cache`, macOS'ta
+/// `~/Library/Caches`. Windows'ta güvenilir bir karşılığı olmadığından
+/// keşif yapılmaz.
+fn cache_root() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(home().join("Library/Caches"))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Some(home().join(".cache"))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+/// Önbellek kökü altındaki, varsayılan olarak seçili OLMAYAN hedefleri
+/// keşfeder.
 ///
 /// Varsayılan seçili hedeflerin kendisi ve üst/alt klasörleri atlanır ki bir
 /// dizin iki kez listelenmesin ve boyutlar çift sayılmasın.
 pub fn discover_unselected_cache_targets() -> Vec<Target> {
-    let cache_dir = home().join(".cache");
+    let Some(cache_dir) = cache_root() else {
+        return Vec::new();
+    };
     let selected = default_selected_paths();
 
     let mut targets = Vec::new();
@@ -152,11 +184,14 @@ pub fn collect_targets() -> Vec<Target> {
             kind: TargetKind::DefaultSelected,
         })
         .chain(discover_unselected_cache_targets())
-        .chain(std::iter::once(Target {
-            path: PathBuf::from(PACMAN_PKG_CACHE),
-            kind: TargetKind::SizeOnly,
-        }))
         .collect();
+
+    // pacman paket önbelleği yalnızca Linux'ta listelenir.
+    #[cfg(target_os = "linux")]
+    targets.push(Target {
+        path: PathBuf::from(PACMAN_PKG_CACHE),
+        kind: TargetKind::SizeOnly,
+    });
 
     targets.retain(|t| !is_excluded(&t.path));
     targets
@@ -203,6 +238,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn pacman_pkg_is_size_only() {
         let targets = collect_targets();
         let pacman = targets

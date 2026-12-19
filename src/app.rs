@@ -445,7 +445,7 @@ impl App {
                     ui.heading(egui::RichText::new("Rusty").strong().color(TEXT));
                     ui.heading(egui::RichText::new("Cache").strong().color(ACCENT));
                     ui.add_space(6.0);
-                    pill(ui, "v1.0", ACCENT_BG, ACCENT);
+                    pill(ui, "v2.0", ACCENT_BG, ACCENT);
                 });
                 ui.label(egui::RichText::new(TEXTS.subtitle).small().color(MUTED));
             });

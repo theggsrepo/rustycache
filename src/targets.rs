@@ -225,7 +225,6 @@ mod tests {
     #[test]
     fn related_paths_detect_nesting() {
         let home = home();
-        let cache = home.join(".cache");
         assert!(is_related(&home.join(".cache/paru/clone"), &home.join(".cache/paru")));
         assert!(is_related(&home.join(".cache/paru"), &home.join(".cache/paru/clone")));
         assert!(!is_related(&home.join(".cache/yay"), &home.join(".cache/paru")));

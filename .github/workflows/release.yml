@@ -116,6 +116,11 @@ jobs:
           mkdir -p dist
           zip -r "dist/rustycache-macos-aarch64.zip" RustyCache.app
 
+          # .dmg disk image
+          hdiutil create -volname RustyCache \
+            -srcfolder RustyCache.app \
+            -ov -format UDZO "dist/rustycache-macos-aarch64.dmg"
+
       - uses: actions/upload-artifact@v4
         with:
           name: rustycache-macos

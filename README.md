@@ -7,7 +7,7 @@
 **Blazing-fast, safe cache cleaning — dry-run first, trash by default.**
 
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v1.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v2.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
@@ -28,12 +28,13 @@ Grab the latest build for your platform from the
 | Linux (Debian/Ubuntu) | `rustycache_<ver>_amd64.deb` |
 | Linux (any distro) | `rustycache-<ver>-x86_64.AppImage` or `rustycache-<ver>-linux-x86_64.tar.gz` |
 | Windows | `rustycache-windows-x86_64.zip` (contains `rustycache.exe`) |
-| macOS (Apple Silicon) | `rustycache-macos-aarch64.zip` (contains `RustyCache.app`) |
+| macOS (Apple Silicon) | `rustycache-macos-aarch64.dmg` (or `.zip` with `RustyCache.app`) |
 | FreeBSD | `rustycache-freebsd-amd64.tar.gz` |
 
 Every tag (`v*`) triggers a fresh build of all packages via
 [GitHub Actions](.github/workflows/release.yml) on native runners
-(FreeBSD builds in a FreeBSD VM).
+(FreeBSD builds in a FreeBSD VM). Every push is also
+[checked and tested](.github/workflows/ci.yml) on Linux, Windows and macOS.
 
 ## Installation guide
 
@@ -89,6 +90,21 @@ cargo build --release
 ./target/release/rustycache
 ```
 
+## How it works
+
+RustyCache never deletes anything on its own — every clean goes through the same guarded pipeline:
+
+```mermaid
+flowchart LR
+    A[Auto-scan on launch] --> B{Target safe?}
+    B -- "symlink / outside root / ~/.config, ~/.claude, ~/.local/share" --> X[Rejected]
+    B -- ok --> C[User selects targets]
+    C --> D[Dry-run report\nnothing deleted]
+    D --> E[Confirmation dialog]
+    E -- confirmed --> F[Trash by default\nor permanent delete]
+    F --> G[Per-target summary\nerrors counted, never fatal]
+```
+
 ## Features
 
 - **Auto-scan on launch** — sizes, file counts and per-target status the moment the app opens.
@@ -102,6 +118,7 @@ cargo build --release
   - A confirmation dialog is always required before cleaning.
 - **Pacman cache trimming** (Linux) — one click runs `pkexec paccache -rk2` (keeps the last 2 versions of each package); only offered when both `paccache` and `pkexec` are available.
 - **Modern dark UI** — Catppuccin-inspired palette, hover-highlighting cards, proportional size bars and colored status pills.
+- **In-app installation guide** — the **Help** button in the top bar shows how to install RustyCache on every OS.
 
 ## What it scans
 

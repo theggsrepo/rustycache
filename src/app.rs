@@ -449,7 +449,7 @@ impl App {
                     ui.heading(egui::RichText::new("Rusty").strong().color(TEXT));
                     ui.heading(egui::RichText::new("Cache").strong().color(ACCENT));
                     ui.add_space(6.0);
-                    pill(ui, "v1.0", ACCENT_BG, ACCENT);
+                    pill(ui, "v2.0", ACCENT_BG, ACCENT);
                 });
                 ui.label(egui::RichText::new(TEXTS.subtitle).small().color(MUTED));
             });
@@ -468,7 +468,8 @@ impl App {
                 let scan_btn =
                     egui::Button::new(egui::RichText::new(TEXTS.scan).strong().color(BG))
                         .fill(ACCENT)
-                        .corner_radius(CornerRadius::same(8));
+                        .min_size(Vec2::new(96.0, 34.0))
+                        .corner_radius(CornerRadius::same(9));
                 if ui.add_enabled(can_scan, scan_btn).clicked() {
                     self.start_scan();
                 }
@@ -584,14 +585,15 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(title).strong().color(MUTED));
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "· {} {}",
+                    pill(
+                        ui,
+                        &format!(
+                            "{} {}",
                             indices.len(),
                             if indices.len() == 1 { "target" } else { "targets" }
-                        ))
-                        .small()
-                        .color(MUTED),
+                        ),
+                        BORDER,
+                        MUTED,
                     );
                 });
                 ui.add_space(4.0);
@@ -763,7 +765,7 @@ impl App {
         });
         ui.add_space(6.0);
 
-        // Row 2: rounded status strip.
+        // Row 2: rounded status strip with a state dot.
         egui::Frame::new()
             .fill(CARD)
             .stroke(Stroke::new(1.0, BORDER))
@@ -771,7 +773,31 @@ impl App {
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
+                ui.horizontal(|ui| {
+                    // State dot: amber while a job runs, blue while scanning,
+                    // green at rest.
+                    let (dot_color, _) = ui.allocate_exact_size(
+                        Vec2::splat(8.0),
+                        Sense::hover(),
+                    );
+                    let dot = egui::Rect::from_center_size(
+                        dot_color.center(),
+                        Vec2::splat(8.0),
+                    );
+                    ui.painter()
+                        .rect_filled(dot, CornerRadius::same(4), if self.busy() {
+                            WARN
+                        } else if self.scanning() {
+                            ACCENT
+                        } else {
+                            OK
+                        });
+                    ui.label(
+                        egui::RichText::new(&self.summary)
+                            .small()
+                            .color(TEXT),
+                    );
+                });
             });
         ui.add_space(2.0);
     }

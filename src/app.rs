@@ -187,7 +187,12 @@ enum ScanStatus {
     /// Scan in progress; last reported intermediate values.
     Scanning { files: u64, size: u64 },
     /// Scan finished.
-    Done { size: u64, files: u64, errors: u64, missing: bool },
+    Done {
+        size: u64,
+        files: u64,
+        errors: u64,
+        missing: bool,
+    },
 }
 
 /// One-shot result of a background job (cleaning / pacman).
@@ -211,6 +216,8 @@ pub struct App {
     confirm_open: bool,
     /// Is the installation-guide window open?
     help_open: bool,
+    /// Sort the target list by size (descending) instead of by name.
+    sort_by_size: bool,
     /// Summary of the last operation.
     summary: String,
 }
@@ -236,6 +243,7 @@ impl App {
             mode: DeleteMode::Trash,
             confirm_open: false,
             help_open: false,
+            sort_by_size: true,
             summary: TEXTS.initial.to_string(),
         };
 
@@ -278,9 +286,21 @@ impl App {
 
     /// True if any selected target has not been scanned yet.
     fn selected_unscanned(&self) -> bool {
-        self.states.iter().any(|s| {
-            s.selected && s.target.deletable() && matches!(s.status, ScanStatus::Pending)
-        })
+        self.states
+            .iter()
+            .any(|s| s.selected && s.target.deletable() && matches!(s.status, ScanStatus::Pending))
+    }
+
+    /// Total size of every scanned, present target (selected or not).
+    fn all_scanned_size(&self) -> u64 {
+        self.states
+            .iter()
+            .filter(|s| matches!(s.status, ScanStatus::Done { missing: false, .. }))
+            .map(|s| match &s.status {
+                ScanStatus::Done { size, .. } => *size,
+                _ => 0,
+            })
+            .sum()
     }
 
     // ------------------------------------------------------------------
@@ -297,7 +317,9 @@ impl App {
 
     /// Polls the channel; puts it back when empty, closes it when done.
     fn poll_scan(&mut self) {
-        let Some(rx) = self.scan_rx.take() else { return };
+        let Some(rx) = self.scan_rx.take() else {
+            return;
+        };
         let mut keep = true;
         loop {
             match rx.try_recv() {
@@ -411,10 +433,6 @@ impl App {
         self.poll_scan();
         self.poll_job();
 
-        // Comfortable spacing, inherited by all child UIs.
-        ui.style_mut().spacing.item_spacing = Vec2::new(10.0, 8.0);
-        ui.style_mut().spacing.button_padding = Vec2::new(12.0, 6.0);
-
         // Keep the UI alive while scanning or cleaning.
         if self.scanning() || self.busy() {
             ui.ctx().request_repaint_after(Duration::from_millis(120));
@@ -429,7 +447,11 @@ impl App {
         });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(12)))
+            .frame(
+                egui::Frame::new()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::same(12)),
+            )
             .show(ui, |ui| {
                 self.ui_list(ui);
             });
@@ -449,7 +471,7 @@ impl App {
                     ui.heading(egui::RichText::new("Rusty").strong().color(TEXT));
                     ui.heading(egui::RichText::new("Cache").strong().color(ACCENT));
                     ui.add_space(6.0);
-                    pill(ui, "v2.0", ACCENT_BG, ACCENT);
+                    pill(ui, "v0.1.0 · beta", ACCENT_BG, ACCENT);
                 });
                 ui.label(egui::RichText::new(TEXTS.subtitle).small().color(MUTED));
             });
@@ -457,7 +479,9 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Help / installation guide (leftmost in the right group).
                 if ui
-                    .add(egui::Button::new(egui::RichText::new("Help").small().color(TEXT)))
+                    .add(egui::Button::new(
+                        egui::RichText::new("Help").small().color(TEXT),
+                    ))
                     .clicked()
                 {
                     self.help_open = !self.help_open;
@@ -491,9 +515,7 @@ impl App {
                         // the full remaining header width.
                         ui.set_max_width(TOTAL_CARD_MAX_WIDTH);
                         ui.vertical(|ui| {
-                            ui.label(
-                                egui::RichText::new(TEXTS.total_label).small().color(MUTED),
-                            );
+                            ui.label(egui::RichText::new(TEXTS.total_label).small().color(MUTED));
                             ui.horizontal(|ui| {
                                 ui.label(
                                     egui::RichText::new(human_bytes(self.selected_size()))
@@ -510,6 +532,15 @@ impl App {
                                     .on_hover_text(TEXTS.tip_unscanned);
                                 }
                             });
+                            // Context: how much the whole scan found, in total.
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "of {} scanned in total",
+                                    human_bytes(self.all_scanned_size())
+                                ))
+                                .small()
+                                .color(MUTED),
+                            );
                         });
                     });
             });
@@ -545,6 +576,23 @@ impl App {
                     .small()
                     .color(MUTED),
             );
+
+            // Sort toggle (right side of the toolbar).
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if self.sort_by_size {
+                    "Sort: size ↓"
+                } else {
+                    "Sort: name"
+                };
+                if ui
+                    .add(egui::Button::new(
+                        egui::RichText::new(label).small().color(TEXT),
+                    ))
+                    .clicked()
+                {
+                    self.sort_by_size = !self.sort_by_size;
+                }
+            });
         });
         ui.add_space(6.0);
 
@@ -563,48 +611,77 @@ impl App {
             .max()
             .unwrap_or(0);
 
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let groups: [(TargetKind, &str); 3] = [
-                (TargetKind::DefaultSelected, TEXTS.g_default),
-                (TargetKind::DefaultUnselected, TEXTS.g_cache),
-                (TargetKind::SizeOnly, TEXTS.g_system),
-            ];
-            for (kind, title) in groups {
-                let indices: Vec<usize> = self
-                    .states
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| s.target.kind == kind)
-                    .map(|(i, _)| i)
-                    .collect();
-                if indices.is_empty() {
-                    continue;
-                }
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let groups: [(TargetKind, &str); 3] = [
+                    (TargetKind::DefaultSelected, TEXTS.g_default),
+                    (TargetKind::DefaultUnselected, TEXTS.g_cache),
+                    (TargetKind::SizeOnly, TEXTS.g_system),
+                ];
+                for (kind, title) in groups {
+                    let mut indices: Vec<usize> = self
+                        .states
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| s.target.kind == kind)
+                        .map(|(i, _)| i)
+                        .collect();
+                    if indices.is_empty() {
+                        continue;
+                    }
 
-                // Group header.
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(title).strong().color(MUTED));
-                    pill(
-                        ui,
-                        &format!(
-                            "{} {}",
-                            indices.len(),
-                            if indices.len() == 1 { "target" } else { "targets" }
-                        ),
-                        BORDER,
-                        MUTED,
-                    );
-                });
-                ui.add_space(4.0);
+                    // Sort within the group: scanned size (descending) or name.
+                    // Unscanned/missing targets always sink to the bottom.
+                    if self.sort_by_size {
+                        indices.sort_by(|&a, &b| {
+                            let size_of = |i: usize| match &self.states[i].status {
+                                ScanStatus::Done {
+                                    size,
+                                    missing: false,
+                                    ..
+                                } => *size,
+                                _ => 0,
+                            };
+                            size_of(b).cmp(&size_of(a)).then_with(|| {
+                                self.states[a].target.path.cmp(&self.states[b].target.path)
+                            })
+                        });
+                    } else {
+                        indices.sort_by(|&a, &b| {
+                            name_of(&self.states[a].target.path)
+                                .cmp(&name_of(&self.states[b].target.path))
+                        });
+                    }
 
-                for i in indices {
-                    self.ui_target_card(ui, i, max_size);
+                    // Group header.
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(title).strong().color(MUTED));
+                        pill(
+                            ui,
+                            &format!(
+                                "{} {}",
+                                indices.len(),
+                                if indices.len() == 1 {
+                                    "target"
+                                } else {
+                                    "targets"
+                                }
+                            ),
+                            BORDER,
+                            MUTED,
+                        );
+                    });
                     ui.add_space(4.0);
+
+                    for i in indices {
+                        self.ui_target_card(ui, i, max_size);
+                        ui.add_space(4.0);
+                    }
                 }
-            }
-            ui.add_space(6.0);
-        });
+                ui.add_space(6.0);
+            });
     }
 
     /// One target card: fixed minimum height so every card (thumbnails
@@ -644,50 +721,52 @@ impl App {
 
                 // Name + full path.
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(name_of(&target.path)).strong().color(TEXT));
+                    ui.label(
+                        egui::RichText::new(name_of(&target.path))
+                            .strong()
+                            .color(TEXT),
+                    );
                     ui.label(egui::RichText::new(target.label()).small().color(MUTED));
                 });
 
                 // Right side: pills, file count, size.
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    match &status {
-                        ScanStatus::Pending => {
-                            pill(ui, TEXTS.st_pending, BORDER, MUTED);
-                        }
-                        ScanStatus::Scanning { .. } => {
-                            pill(ui, TEXTS.st_scanning, ACCENT_BG, ACCENT);
-                            ui.spinner();
-                        }
-                        ScanStatus::Done {
-                            size,
-                            files,
-                            errors,
-                            missing,
-                        } => {
-                            if *missing {
-                                pill(ui, TEXTS.st_missing, BORDER, MUTED)
-                                    .on_hover_text(TEXTS.tip_missing);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &status {
+                    ScanStatus::Pending => {
+                        pill(ui, TEXTS.st_pending, BORDER, MUTED);
+                    }
+                    ScanStatus::Scanning { .. } => {
+                        pill(ui, TEXTS.st_scanning, ACCENT_BG, ACCENT);
+                        ui.spinner();
+                    }
+                    ScanStatus::Done {
+                        size,
+                        files,
+                        errors,
+                        missing,
+                    } => {
+                        if *missing {
+                            pill(ui, TEXTS.st_missing, BORDER, MUTED)
+                                .on_hover_text(TEXTS.tip_missing);
+                        } else {
+                            if *errors > 0 {
+                                pill(ui, &format!("{errors} access denied"), WARN_BG, WARN)
+                                    .on_hover_text(TEXTS.tip_denied);
+                            } else if target.deletable() {
+                                pill(ui, TEXTS.st_ready, OK_BG, OK);
                             } else {
-                                if *errors > 0 {
-                                    pill(ui, &format!("{errors} access denied"), WARN_BG, WARN)
-                                        .on_hover_text(TEXTS.tip_denied);
-                                } else if target.deletable() {
-                                    pill(ui, TEXTS.st_ready, OK_BG, OK);
-                                } else {
-                                    pill(ui, TEXTS.st_readonly, BORDER, MUTED);
-                                }
-                                ui.label(
-                                    egui::RichText::new(format!("{files} files"))
-                                        .small()
-                                        .color(MUTED),
-                                );
-                                ui.label(
-                                    egui::RichText::new(human_bytes(*size))
-                                        .strong()
-                                        .size(16.0)
-                                        .color(ACCENT),
-                                );
+                                pill(ui, TEXTS.st_readonly, BORDER, MUTED);
                             }
+                            ui.label(
+                                egui::RichText::new(format!("{files} files"))
+                                    .small()
+                                    .color(MUTED),
+                            );
+                            ui.label(
+                                egui::RichText::new(human_bytes(*size))
+                                    .strong()
+                                    .size(16.0)
+                                    .color(ACCENT),
+                            );
                         }
                     }
                 });
@@ -776,27 +855,20 @@ impl App {
                 ui.horizontal(|ui| {
                     // State dot: amber while a job runs, blue while scanning,
                     // green at rest.
-                    let (dot_color, _) = ui.allocate_exact_size(
-                        Vec2::splat(8.0),
-                        Sense::hover(),
-                    );
-                    let dot = egui::Rect::from_center_size(
-                        dot_color.center(),
-                        Vec2::splat(8.0),
-                    );
-                    ui.painter()
-                        .rect_filled(dot, CornerRadius::same(4), if self.busy() {
+                    let (dot_color, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                    let dot = egui::Rect::from_center_size(dot_color.center(), Vec2::splat(8.0));
+                    ui.painter().rect_filled(
+                        dot,
+                        CornerRadius::same(4),
+                        if self.busy() {
                             WARN
                         } else if self.scanning() {
                             ACCENT
                         } else {
                             OK
-                        });
-                    ui.label(
-                        egui::RichText::new(&self.summary)
-                            .small()
-                            .color(TEXT),
+                        },
                     );
+                    ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
                 });
             });
         ui.add_space(2.0);
@@ -911,10 +983,7 @@ impl App {
                         guide_section(
                             ui,
                             "Linux — .deb (Debian, Ubuntu, …)",
-                            &[
-                                "sudo apt install ./rustycache_*_amd64.deb",
-                                "rustycache",
-                            ],
+                            &["sudo apt install ./rustycache_*_amd64.deb", "rustycache"],
                         );
                         guide_section(
                             ui,
@@ -930,15 +999,6 @@ impl App {
                             &[
                                 "Unzip rustycache-windows-x86_64.zip",
                                 "Double-click rustycache.exe (SmartScreen: More info → Run anyway)",
-                            ],
-                        );
-                        guide_section(
-                            ui,
-                            "macOS (Apple Silicon)",
-                            &[
-                                "Unzip rustycache-macos-aarch64.zip",
-                                "Move RustyCache.app to Applications",
-                                "First run: right-click → Open (Gatekeeper bypass)",
                             ],
                         );
                         guide_section(
@@ -999,7 +1059,8 @@ impl eframe::App for App {
 // Theme
 // ----------------------------------------------------------------------
 
-/// Applies the modern dark theme (Catppuccin-inspired palette).
+/// Applies the modern dark theme (Catppuccin-inspired palette), a refined
+/// type scale and comfortable spacing.
 fn apply_theme(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
     v.panel_fill = PANEL;
@@ -1040,7 +1101,26 @@ fn apply_theme(ctx: &egui::Context) {
 
     v.widgets.open = v.widgets.hovered;
 
-    ctx.set_visuals(v);
+    // Refined type scale on the built-in proportional font.
+    let text_styles = [
+        (egui::TextStyle::Heading, 26.0),
+        (egui::TextStyle::Body, 15.5),
+        (egui::TextStyle::Button, 15.0),
+        (egui::TextStyle::Small, 12.5),
+        (egui::TextStyle::Monospace, 13.5),
+    ];
+
+    ctx.style_mut_of(egui::Theme::Dark, |style| {
+        style.visuals = v;
+        style.text_styles = text_styles
+            .into_iter()
+            .map(|(ts, size)| (ts, egui::FontId::new(size, egui::FontFamily::Proportional)))
+            .collect();
+        style.spacing.item_spacing = Vec2::new(10.0, 8.0);
+        style.spacing.button_padding = Vec2::new(12.0, 6.0);
+        style.spacing.window_margin = egui::Margin::same(14);
+        style.spacing.interact_size = Vec2::new(40.0, 24.0);
+    });
 }
 
 // ----------------------------------------------------------------------
@@ -1063,12 +1143,14 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) -> egui::Respon
 fn size_bar(ui: &mut egui::Ui, fraction: f32) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(2), BORDER);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(2), BORDER);
     let fill_w = (rect.width() * fraction.clamp(0.0, 1.0))
         .max(4.0)
         .min(rect.width());
     let fill_rect = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
-    ui.painter().rect_filled(fill_rect, CornerRadius::same(2), ACCENT);
+    ui.painter()
+        .rect_filled(fill_rect, CornerRadius::same(2), ACCENT);
 }
 
 // ----------------------------------------------------------------------
@@ -1155,9 +1237,9 @@ fn summarize_clean(results: &[(String, Result<CleanResult, CleanError>)], dry_ru
 /// Summary text for the pacman trim job.
 fn summarize_pacman(res: Result<std::process::ExitStatus, cleaner::PacmanCleanError>) -> String {
     match res {
-        Ok(status) if status.success() => String::from(
-            "Pacman cache trimmed: the last 2 versions of each package were kept.",
-        ),
+        Ok(status) if status.success() => {
+            String::from("Pacman cache trimmed: the last 2 versions of each package were kept.")
+        }
         Ok(status) => format!(
             "paccache failed (exit code: {})",
             status.code().unwrap_or(-1)

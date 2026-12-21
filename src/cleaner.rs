@@ -399,11 +399,7 @@ mod tests {
 
     /// Benzersiz bir geçici hedef kökü oluşturur.
     fn temp_target(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "cleaner-test-{}-{}",
-            tag,
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("cleaner-test-{}-{}", tag, std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

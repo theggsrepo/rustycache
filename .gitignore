@@ -1,8 +1,5 @@
-/target/
+/target
+/dist
+/Releases
 *.AppImage
-AppDir/
-*.log
-.vscode/
-.idea/
-*.swp
 .claude-preview/

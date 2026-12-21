@@ -76,18 +76,23 @@ pub fn spawn_scan(targets: Vec<PathBuf>) -> Receiver<ScanEvent> {
     for _ in 0..worker_count {
         let job_rx = Arc::clone(&job_rx);
         let tx = tx.clone();
-        handles.push(thread::spawn(move || loop {
-            // recv() Mutex'in korumasında yapılır; taramanın kendisi kilide
-            // girmez, bu yüzden iş parçacıkları gerçekten paralel tarar.
-            let job = job_rx.lock().expect("tarama iş kuyruğu kilitlenemedi").recv();
-            match job {
-                Ok(path) => {
-                    let result = scan_one(&path, &tx);
-                    if tx.send(ScanEvent::Finished(result)).is_err() {
-                        break; // alıcı düştü, devam etmenin anlamı yok
+        handles.push(thread::spawn(move || {
+            loop {
+                // recv() Mutex'in korumasında yapılır; taramanın kendisi kilide
+                // girmez, bu yüzden iş parçacıkları gerçekten paralel tarar.
+                let job = job_rx
+                    .lock()
+                    .expect("tarama iş kuyruğu kilitlenemedi")
+                    .recv();
+                match job {
+                    Ok(path) => {
+                        let result = scan_one(&path, &tx);
+                        if tx.send(ScanEvent::Finished(result)).is_err() {
+                            break; // alıcı düştü, devam etmenin anlamı yok
+                        }
                     }
+                    Err(_) => break, // kuyruk kapandı: iş bitti
                 }
-                Err(_) => break, // kuyruk kapandı: iş bitti
             }
         }));
     }

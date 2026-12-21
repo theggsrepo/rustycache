@@ -16,7 +16,7 @@ const EXCLUDED_HOME_RELATIVE: &[&str] = &[".claude", ".config", ".local/share"];
 
 /// Varsayılan olarak seçili gelen hedefler (ev dizinine göreli).
 /// Linux/FreeBSD ve diğer unix'lerde `~/.cache` düzeni geçerlidir.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(unix)]
 const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".cache/thumbnails",
     ".cache/paru/clone",
@@ -26,9 +26,9 @@ const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".npm/_cacache",
 ];
 
-/// Windows/macOS: yalnızca her platformda gerçekten var olan araç
-/// önbellekleri varsayılan seçilidir.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+/// Windows: yalnızca her platformda gerçekten var olan araç önbellekleri
+/// varsayılan seçilidir.
+#[cfg(not(unix))]
 const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".cargo/registry/cache",
     ".cargo/registry/src",
@@ -110,9 +110,7 @@ fn excluded_paths() -> Vec<PathBuf> {
 
 /// `path` kesinlikle hariç tutulan yollardan biri mi (veya altında mı)?
 fn is_excluded(path: &Path) -> bool {
-    excluded_paths()
-        .iter()
-        .any(|ex| path.starts_with(ex))
+    excluded_paths().iter().any(|ex| path.starts_with(ex))
 }
 
 /// İki yoldan biri diğerinin altında mı (ya da aynılar mı)?
@@ -120,15 +118,10 @@ fn is_related(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
-/// Keşfedilebilir önbellek kökü: Linux/FreeBSD'de `~/.cache`, macOS'ta
-/// `~/Library/Caches`. Windows'ta güvenilir bir karşılığı olmadığından
-/// keşif yapılmaz.
+/// Keşfedilebilir önbellek kökü: unix'te `~/.cache`.
+/// Windows'ta güvenilir bir karşılığı olmadığından keşif yapılmaz.
 fn cache_root() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    {
-        Some(home().join("Library/Caches"))
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     {
         Some(home().join(".cache"))
     }
@@ -225,16 +218,29 @@ mod tests {
     #[test]
     fn related_paths_detect_nesting() {
         let home = home();
-        assert!(is_related(&home.join(".cache/paru/clone"), &home.join(".cache/paru")));
-        assert!(is_related(&home.join(".cache/paru"), &home.join(".cache/paru/clone")));
-        assert!(!is_related(&home.join(".cache/yay"), &home.join(".cache/paru")));
+        assert!(is_related(
+            &home.join(".cache/paru/clone"),
+            &home.join(".cache/paru")
+        ));
+        assert!(is_related(
+            &home.join(".cache/paru"),
+            &home.join(".cache/paru/clone")
+        ));
+        assert!(!is_related(
+            &home.join(".cache/yay"),
+            &home.join(".cache/paru")
+        ));
     }
 
     #[test]
     fn collected_targets_have_no_duplicates_or_excluded() {
         let targets = collect_targets();
         for t in &targets {
-            assert!(!is_excluded(&t.path), "hariç tutulan yol listelendi: {:?}", t.path);
+            assert!(
+                !is_excluded(&t.path),
+                "hariç tutulan yol listelendi: {:?}",
+                t.path
+            );
         }
         for (i, a) in targets.iter().enumerate() {
             for b in targets.iter().skip(i + 1) {

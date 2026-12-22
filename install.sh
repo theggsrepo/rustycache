@@ -133,9 +133,10 @@ install_tarball() {
     download "${REPO_URL}/releases/latest/download/rustycache-${TAG}-linux-x86_64.tar.gz" "$TMP/rc.tar.gz" \
         || die "tar.gz indirilemedi."
     tar -xzf "$TMP/rc.tar.gz" -C "$TMP"
-    sudo install -Dm755 "$TMP/stage/rustycache" "/usr/local/bin/$APP" \
-        || sudo install -Dm755 "$TMP"/*/rustycache "/usr/local/bin/$APP"
-    sudo desktop-file-install --rebuild-menus 2>/dev/null || true
+    # Arşiv düzeni değişebilir (stage/ önekli ya da kökte): ikiliyi bul.
+    BIN="$(find "$TMP" -type f -name "$APP" | head -n 1)"
+    [[ -n "$BIN" ]] || die "Arşivde $APP ikilisi bulunamadı."
+    sudo install -Dm755 "$BIN" "/usr/local/bin/$APP"
     say "Kuruldu: /usr/local/bin/$APP"
 }
 
@@ -177,8 +178,13 @@ say "Algılanan sistem: $(uname -s) ($(uname -m)), paket yöneticisi: ${PM}"
 
 case "$PM" in
     pacman)
-        if ask "AUR'dan mı kurulsun? (Hayır dersen serbest ikili kurulur)"; then
-            install_aur
+        # AUR paketi henüz yayında olmayabilir; olmayan durumda otomatik
+        # olarak serbest ikiliye (tar.gz) düşülür.
+        if ask "AUR'dan kurulum denensin mi? (paket yayında değilse tar.gz'e düşülür)"; then
+            if ! install_aur; then
+                say "AUR kurulumu başarısız; serbest ikiliye geçiliyor..."
+                install_tarball
+            fi
         else
             install_tarball
         fi

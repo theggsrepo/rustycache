@@ -517,8 +517,15 @@ impl App {
                         ui.vertical(|ui| {
                             ui.label(egui::RichText::new(TEXTS.total_label).small().color(MUTED));
                             ui.horizontal(|ui| {
+                                // The total eases toward its new value when
+                                // scans land or the selection changes.
+                                let shown = ui.ctx().animate_value_with_time(
+                                    egui::Id::unique("selected_total"),
+                                    self.selected_size() as f32,
+                                    0.6,
+                                );
                                 ui.label(
-                                    egui::RichText::new(human_bytes(self.selected_size()))
+                                    egui::RichText::new(human_bytes(shown.round() as u64))
                                         .strong()
                                         .size(19.0)
                                         .color(ACCENT),
@@ -685,8 +692,15 @@ impl App {
     }
 
     /// One target card: fixed minimum height so every card (thumbnails
-    /// included) renders the same size, with a hover highlight.
+    /// included) renders the same size, with animated hover/selection
+    /// highlighting and an animated size bar.
     fn ui_target_card(&mut self, ui: &mut egui::Ui, idx: usize, max_size: u64) {
+        // Stable per-card ids for the animations.
+        let card_id = egui::Id::unique(("target_card", idx));
+
+        // Selection state before drawing (for the animated border).
+        let is_selected = self.states[idx].selected && self.states[idx].target.deletable();
+
         let mut prep = egui::Frame::new()
             .fill(CARD)
             .stroke(Stroke::new(1.0, BORDER))
@@ -772,7 +786,8 @@ impl App {
                 });
             });
 
-            // Proportional size bar (relative to the largest target).
+            // Proportional size bar (relative to the largest target);
+            // its fill grows in with an animation when the scan lands.
             if let ScanStatus::Done {
                 size,
                 missing: false,
@@ -781,16 +796,27 @@ impl App {
             {
                 if max_size > 0 && *size > 0 {
                     card.add_space(4.0);
-                    size_bar(card, *size as f32 / max_size as f32);
+                    size_bar(
+                        card,
+                        card_id.with("bar"),
+                        *size as f32 / max_size as f32,
+                    );
                 }
             }
         }
 
-        // Hover highlight (drawn behind the content).
         let response = prep.allocate_space(ui);
-        if response.hovered() {
-            prep.frame.fill = CARD_HOVER;
-        }
+
+        // Animated hover + selection highlight (drawn behind the content):
+        // fill brightens, border eases toward the accent color.
+        let hover_t = ui
+            .ctx()
+            .animate_bool_with_time(card_id.with("hover"), response.hovered(), 0.15);
+        let sel_t = ui.ctx().animate_bool_with_time(card_id.with("sel"), is_selected, 0.20);
+        let lift = hover_t.max(sel_t * 0.55);
+        prep.frame.fill = CARD.lerp_to_gamma(CARD_HOVER, lift);
+        prep.frame.stroke =
+            Stroke::new(1.0, BORDER.lerp_to_gamma(ACCENT, sel_t.max(hover_t * 0.6)));
         prep.paint(ui);
     }
 
@@ -854,19 +880,44 @@ impl App {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     // State dot: amber while a job runs, blue while scanning,
-                    // green at rest.
-                    let (dot_color, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                    let dot = egui::Rect::from_center_size(dot_color.center(), Vec2::splat(8.0));
+                    // green at rest — pulsing while work is in flight.
+                    let working = self.busy() || self.scanning();
+                    let base = if self.busy() {
+                        WARN
+                    } else if self.scanning() {
+                        ACCENT
+                    } else {
+                        OK
+                    };
+                    let pulse = if working {
+                        let now = ui.ctx().input(|i| i.time) as f32;
+                        (now * 3.0).sin() * 0.5 + 0.5 // 0..1, ~0.5 Hz
+                    } else {
+                        1.0
+                    };
+                    let (slot, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                    let radius = if working { 3.0 + 2.5 * pulse } else { 4.0 };
+                    let dot = egui::Rect::from_center_size(slot.center(), Vec2::splat(radius * 2.0));
+                    // Soft glow behind the dot while working.
+                    if working {
+                        let glow = egui::Rect::from_center_size(
+                            slot.center(),
+                            Vec2::splat((radius + 4.0) * 2.0),
+                        );
+                        ui.painter().rect_filled(
+                            glow,
+                            CornerRadius::same(((radius + 4.0)) as u8),
+                            base.gamma_multiply(0.25 * (1.0 - pulse * 0.5)),
+                        );
+                    }
                     ui.painter().rect_filled(
                         dot,
-                        CornerRadius::same(4),
-                        if self.busy() {
-                            WARN
-                        } else if self.scanning() {
-                            ACCENT
+                        CornerRadius::same(radius as u8),
+                        base.gamma_multiply(if working {
+                            0.65 + 0.35 * pulse
                         } else {
-                            OK
-                        },
+                            1.0
+                        }),
                     );
                     ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
                 });
@@ -1120,6 +1171,9 @@ fn apply_theme(ctx: &egui::Context) {
         style.spacing.button_padding = Vec2::new(12.0, 6.0);
         style.spacing.window_margin = egui::Margin::same(14);
         style.spacing.interact_size = Vec2::new(40.0, 24.0);
+        // Slim floating scrollbar for the target list.
+        style.spacing.scroll.floating = true;
+        style.spacing.scroll.floating_width = 6.0;
     });
 }
 
@@ -1139,15 +1193,16 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) -> egui::Respon
         .response
 }
 
-/// Thin proportional size bar (relative to the largest target).
-fn size_bar(ui: &mut egui::Ui, fraction: f32) {
+/// Thin proportional size bar (relative to the largest target). The fill
+/// width eases toward `fraction` so bars grow in when a scan completes.
+fn size_bar(ui: &mut egui::Ui, id: egui::Id, fraction: f32) {
+    let target = fraction.clamp(0.0, 1.0);
+    let t = ui.ctx().animate_value_with_time(id, target, 0.7);
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same(2), BORDER);
-    let fill_w = (rect.width() * fraction.clamp(0.0, 1.0))
-        .max(4.0)
-        .min(rect.width());
+    let fill_w = (rect.width() * t).max(4.0).min(rect.width());
     let fill_rect = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
     ui.painter()
         .rect_filled(fill_rect, CornerRadius::same(2), ACCENT);

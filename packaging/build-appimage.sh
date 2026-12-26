@@ -31,6 +31,8 @@ DESKTOP_FILE="$SCRIPT_DIR/$APP_NAME.desktop"
 ICON="${ICON:-$SCRIPT_DIR/icon.png}"
 
 APPDIR="$(mktemp -d "${TMPDIR:-/tmp}/${APP_NAME}.AppDir.XXXXXX")"
+# appimagetool requires the AppDir root to be at least 0755 (mktemp makes 0700).
+chmod 755 "$APPDIR"
 trap 'rm -rf "$APPDIR"' EXIT
 
 say() { printf '%s\n' "$*"; }
@@ -137,6 +139,7 @@ install -Dm644 "$ICON" "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_NAME.p
 # FUSE gerekmeksizin çalışsın diye linuxdeploy'ı çıkartma kipinde koştur.
 export ARCH
 export VERSION
+export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
 export APPIMAGE_EXTRACT_AND_RUN=1
 
 say "==> linuxdeploy ile AppImage oluşturuluyor..."

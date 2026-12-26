@@ -1,6 +1,6 @@
 # Maintainer: theggsrepo <theggsrepo@users.noreply.github.com>
 pkgname=rustycache
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="Blazing-fast, safe cache cleaning - dry-run first, trash by default"
 arch=('x86_64' 'aarch64')

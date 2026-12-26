@@ -298,8 +298,12 @@ pub struct App {
     /// Android 11+: true while other apps' caches are hidden behind the
     /// "All files access" permission (always false on other platforms).
     shared_blocked: bool,
-    /// App logo texture (shown in the sidebar / app bar).
+    /// App logo texture (shown in the sidebar / app bar), tinted by
+    /// [`Self::logo_hue`].
     logo: egui::TextureHandle,
+    /// Logo color customization: hue rotation in degrees (0 = original
+    /// colors). Chosen with the swatches in the sidebar, persisted to disk.
+    logo_hue: f32,
     /// Mobile navigation drawer open? (compact layout only)
     drawer_open: bool,
     /// Desktop sidebar visible? (toggleable with the ☰ button)
@@ -313,12 +317,10 @@ impl App {
         install_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx);
 
+        let logo_hue = load_logo_hue();
         let logo = cc.egui_ctx.load_texture(
             "rustycache-logo",
-            egui::ColorImage::from_rgba_unmultiplied(
-                [LOGO_SIZE as usize, LOGO_SIZE as usize],
-                LOGO_RGBA,
-            ),
+            logo_image(logo_hue),
             egui::TextureOptions::LINEAR,
         );
 
@@ -351,6 +353,7 @@ impl App {
             summary: TEXTS.initial.to_string(),
             shared_blocked: targets::shared_storage_blocked(),
             logo,
+            logo_hue,
             drawer_open: false,
             sidebar_open: true,
             shizuku: ShizukuState::NotRunning,
@@ -883,12 +886,30 @@ impl App {
             ui.label(egui::RichText::new(TEXTS.method).small().color(MUTED));
             ui.radio_value(&mut self.mode, DeleteMode::Trash, TEXTS.m_trash);
             ui.radio_value(&mut self.mode, DeleteMode::Permanent, TEXTS.m_permanent);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
         }
+
+        // Logo color customization: color swatches rotate the logo's hue.
+        ui.label(egui::RichText::new("Logo color").small().color(MUTED));
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for offset in LOGO_HUES {
+                if logo_swatch(ui, offset, (self.logo_hue - offset).abs() < 1.0).clicked() {
+                    self.logo_hue = offset;
+                    self.logo
+                        .set(logo_image(offset), egui::TextureOptions::LINEAR);
+                    save_logo_hue(offset);
+                }
+            }
+        });
 
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v0.2.4 · beta", ACCENT_BG, ACCENT);
+            pill(ui, "v1.0.0", ACCENT_BG, ACCENT);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -904,7 +925,13 @@ impl App {
     /// on the left; selected-total card and the filled Scan button on the
     /// right.
     fn ui_top(&mut self, ui: &mut egui::Ui, compact: bool) {
-        ui.add_space(4.0);
+        // Android: push the top bar a little further from the status bar.
+        let top_gap = if cfg!(target_os = "android") {
+            16.0
+        } else {
+            0.0
+        };
+        ui.add_space(4.0 + top_gap);
         let title = group_title(self.filter);
 
         if compact {
@@ -1214,9 +1241,10 @@ impl App {
 
     /// Middle section: toolbar + grouped target cards.
     fn ui_list(&mut self, ui: &mut egui::Ui, compact: bool) {
-        if shizuku::supported()
-            && (self.shared_blocked || !matches!(self.shizuku, ShizukuState::NotRunning))
-        {
+        // Android: the Shizuku bar is always visible so the connection can be
+        // (re)established at any time — even after "All files access" was
+        // granted through Settings and the app refreshed its targets.
+        if shizuku::supported() {
             self.ui_shizuku_bar(ui);
             ui.add_space(6.0);
         }
@@ -2110,6 +2138,152 @@ fn install_fonts(ctx: &egui::Context) {
         vec!["inter_bold".to_owned(), "inter".to_owned()],
     );
     ctx.set_fonts(fonts);
+}
+
+/// Logo color presets: hue rotation offsets (degrees) applied to the bundled
+/// logo. 0 = the original colors.
+const LOGO_HUES: [f32; 6] = [0.0, 40.0, 80.0, 130.0, 180.0, 300.0];
+
+/// RGB (0..=1) -> HSV (h in degrees 0..360, s/v 0..=1).
+fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    let h = if d <= f32::EPSILON {
+        0.0
+    } else if max == r {
+        60.0 * (((g - b) / d) % 6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let h = if h < 0.0 { h + 360.0 } else { h };
+    let s = if max <= f32::EPSILON { 0.0 } else { d / max };
+    (h, s, max)
+}
+
+/// HSV (h in degrees, s/v 0..=1) -> RGB (0..=1).
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
+    let h = h.rem_euclid(360.0);
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = v - c;
+    let (r, g, b) = match (h / 60.0) as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (r + m, g + m, b + m)
+}
+
+/// The bundled logo rotated by `hue_offset` degrees (0 = original colors).
+fn logo_image(hue_offset: f32) -> egui::ColorImage {
+    let size = LOGO_SIZE as usize;
+    let mut pixels = LOGO_RGBA.to_vec();
+    if hue_offset.rem_euclid(360.0) > 0.5 {
+        for px in pixels.chunks_exact_mut(4) {
+            if px[3] == 0 {
+                continue;
+            }
+            let (h, s, v) = rgb_to_hsv(
+                px[0] as f32 / 255.0,
+                px[1] as f32 / 255.0,
+                px[2] as f32 / 255.0,
+            );
+            let (r, g, b) = hsv_to_rgb(h + hue_offset, s, v);
+            px[0] = (r * 255.0).round() as u8;
+            px[1] = (g * 255.0).round() as u8;
+            px[2] = (b * 255.0).round() as u8;
+        }
+    }
+    egui::ColorImage::from_rgba_unmultiplied([size, size], &pixels)
+}
+
+/// Dominant hue of the bundled logo (cached), used to draw the swatches in
+/// the colors the logo will actually take.
+fn logo_base_hue() -> f32 {
+    static HUE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *HUE.get_or_init(|| {
+        let (mut sin_sum, mut cos_sum, mut weight) = (0.0f32, 0.0f32, 0.0f32);
+        for px in LOGO_RGBA.chunks_exact(4) {
+            if px[3] < 128 {
+                continue;
+            }
+            let (h, s, _) = rgb_to_hsv(
+                px[0] as f32 / 255.0,
+                px[1] as f32 / 255.0,
+                px[2] as f32 / 255.0,
+            );
+            if s < 0.2 {
+                continue;
+            }
+            let rad = h.to_radians();
+            sin_sum += rad.sin() * s;
+            cos_sum += rad.cos() * s;
+            weight += s;
+        }
+        if weight <= 0.0 {
+            0.0
+        } else {
+            sin_sum.atan2(cos_sum).to_degrees().rem_euclid(360.0)
+        }
+    })
+}
+
+/// Swatch for one logo color preset: a filled circle in the tinted color.
+fn logo_swatch(ui: &mut egui::Ui, hue_offset: f32, selected: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+    let (r, g, b) = hsv_to_rgb(logo_base_hue() + hue_offset, 0.72, 0.95);
+    let color = Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8);
+    let c = rect.center();
+    if selected {
+        ui.painter().circle_stroke(c, 10.5, Stroke::new(2.0, TEXT));
+    }
+    ui.painter().circle_filled(c, 8.0, color);
+    if response.hovered() {
+        ui.painter().circle_stroke(c, 10.5, Stroke::new(1.5, MUTED));
+    }
+    response.on_hover_text(if hue_offset == 0.0 {
+        "Original logo colors"
+    } else {
+        "Logo color"
+    })
+}
+
+/// Loads the saved logo hue offset (0 when unset or unreadable).
+fn load_logo_hue() -> f32 {
+    let Some(path) = targets::settings_path() else {
+        return 0.0;
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return 0.0;
+    };
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("logo_hue=") {
+            if let Ok(h) = v.trim().parse::<f32>() {
+                if h.is_finite() {
+                    return h.rem_euclid(360.0);
+                }
+            }
+        }
+    }
+    0.0
+}
+
+/// Persists the logo hue offset (errors are ignored; customization is
+/// cosmetic).
+fn save_logo_hue(hue: f32) {
+    let Some(path) = targets::settings_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, format!("logo_hue={}\n", hue.rem_euclid(360.0)));
 }
 
 /// Animated on/off toggle switch (track + sliding knob). Click toggles.

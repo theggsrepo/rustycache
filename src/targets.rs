@@ -258,6 +258,20 @@ pub fn open_shared_storage_settings() -> bool {
     }
 }
 
+/// Küçük yerel ayar dosyasının yolu (logo rengi vb.). Android'de uygulamanın
+/// özel `files/` dizininde, masaüstünde kullanıcı yapılandırma dizininde
+/// (`~/.config/rustycache/settings.txt`) tutulur.
+pub fn settings_path() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        home_dir().map(|d| d.join("files").join("settings.txt"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        dirs::config_dir().map(|d| d.join("rustycache").join("settings.txt"))
+    }
+}
+
 /// Ev dizini (platforma özgü, bkz. [`home_dir`]).
 fn home() -> PathBuf {
     home_dir().expect("ev dizini bulunamadı (HOME ayarlı mı?)")

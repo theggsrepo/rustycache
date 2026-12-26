@@ -117,7 +117,7 @@ rm -f "$RES_ZIP"
 VER="$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
 IFS=. read -r MA MI PA <<< "$VER"
 # Keep versionCode monotonic with the earlier cargo-apk builds (base 16777730).
-VERSION_CODE=$((16777730 + MI * 100 + PA))
+VERSION_CODE=$((16777730 + MA * 10000 + MI * 100 + PA))
 MANIFEST="$BUILD_DIR/AndroidManifest.xml"
 sed -e "s/__VERSION_NAME__/$VER/" -e "s/__VERSION_CODE__/$VERSION_CODE/" \
   packaging/android/AndroidManifest.xml > "$MANIFEST"
@@ -156,5 +156,6 @@ OUT="dist/rustycache-${VER}-android-${ABI}.apk"
 rm -f "$OUT"
 "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey \
   --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEYSTORE_PASS" \
+  --v4-signing-enabled false \
   --out "$OUT" "$ALIGNED"
 echo "APK: $OUT"

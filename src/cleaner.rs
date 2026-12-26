@@ -272,7 +272,8 @@ fn is_within(parent: &Path, child: &Path) -> bool {
 fn ensure_not_protected(canonical: &Path) -> Result<(), CleanError> {
     let protected = |p: &Path| Err(CleanError::RootProtected(p.to_path_buf()));
 
-    if canonical == Path::new("/") {
+    // Dosya sistemi kökü (unix'te `/`, Windows'ta `C:\` gibi): reddet.
+    if canonical.parent().is_none() || canonical == Path::new("/") {
         return protected(canonical);
     }
 

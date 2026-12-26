@@ -122,9 +122,16 @@ impl std::error::Error for CleanError {}
 /// Hedef kök dizinin kendisi de temizlenir (ör. `~/.cache/yay` tümüyle
 /// kalkar; önbellekler yeniden oluşturulur).
 pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError> {
+    // Android has no FreeDesktop trash and the `trash` crate cannot work
+    // there, so trash requests fall back to permanent deletion.
+    #[cfg(target_os = "android")]
+    let mode = DeleteMode::Permanent;
+    #[cfg(not(target_os = "android"))]
+    let mode = opts.mode;
+
     let mut res = CleanResult {
         path: root.to_path_buf(),
-        mode: opts.mode,
+        mode,
         dry_run: opts.dry_run,
         size: 0,
         files: 0,
@@ -171,7 +178,8 @@ pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError
         return Ok(res);
     }
 
-    match opts.mode {
+    #[cfg(not(target_os = "android"))]
+    match mode {
         DeleteMode::Trash => {
             // Boyutu bildirmek için önce ölç; silme tek hamlede yapılır.
             gather_stats(&canonical, &mut res);
@@ -191,6 +199,8 @@ pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError
             delete_permanently(&canonical, &mut res);
         }
     }
+    #[cfg(target_os = "android")]
+    delete_permanently(&canonical, &mut res);
 
     Ok(res)
 }
@@ -282,17 +292,23 @@ fn ensure_not_protected(canonical: &Path) -> Result<(), CleanError> {
         return protected(canonical);
     }
 
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = crate::targets::home_dir() {
         let home = fs::canonicalize(&home).unwrap_or(home);
-        // Kök ev dizininin kendisi ya da üstü (ör. /, /home): reddet.
-        if home.starts_with(canonical) {
-            return protected(canonical);
-        }
-        for rel in [".claude", ".config", ".local/share"] {
-            let p = home.join(rel);
-            let p = fs::canonicalize(&p).unwrap_or(p);
-            if canonical.starts_with(&p) {
+        // Bir dosya sistemi kökü (ör. Android'de HOME="/" olabilir) anlamlı
+        // bir ev dizini değildir; kökler zaten yukarıda reddedilir.
+        let home_is_root = home.parent().is_none() || home == Path::new("/");
+        if !home_is_root {
+            // Kök ev dizininin kendisi ya da üstü (ör. /, /home): reddet.
+            if home.starts_with(canonical) {
                 return protected(canonical);
+            }
+            // `code_cache`: Android'in derlenmiş kod önbelleği — asla silinmez.
+            for rel in [".claude", ".config", ".local/share", "code_cache"] {
+                let p = home.join(rel);
+                let p = fs::canonicalize(&p).unwrap_or(p);
+                if canonical.starts_with(&p) {
+                    return protected(canonical);
+                }
             }
         }
     }

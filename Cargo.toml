@@ -1,10 +1,61 @@
 [package]
 name = "rustycache"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 
+[lib]
+name = "rustycache"
+# rlib: used by the desktop binary target; cdylib: the Android NativeActivity
+# loads the app as a shared library (librustycache.so).
+crate-type = ["rlib", "cdylib"]
+
 [dependencies]
+walkdir = "3.1.1"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 dirs = "7.0.0"
 eframe = { version = "0.38.1", features = ["glow"] }
+# The `trash` crate has no Android backend (no FreeDesktop trash on Android).
 trash = "5.4.2"
-walkdir = "3.1.1"
+
+# Android: NativeActivity glue (no AndroidX/GameActivity dependencies) with
+# the glow (OpenGL ES) renderer. `accesskit` is omitted because it is
+# incompatible with `android-native-activity`.
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "android-native-activity",
+] }
+winit = "0.30.13"
+
+# ---------------------------------------------------------------------------
+# Android APK metadata (read by `cargo apk build`)
+# ---------------------------------------------------------------------------
+[package.metadata.android]
+package = "com.theggsrepo.rustycache"
+apk_name = "rustycache"
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
+resources = "packaging/android/res"
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 34
+
+[package.metadata.android.application]
+label = "RustyCache"
+icon = "@mipmap/ic_launcher"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar"
+
+# "All files access": lets the app see other apps' cache folders and gallery
+# thumbnails on shared storage (Android 11+ hides them otherwise).
+[[package.metadata.android.uses_permission]]
+name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_EXTERNAL_STORAGE"
+max_sdk_version = 32
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.WRITE_EXTERNAL_STORAGE"
+max_sdk_version = 29

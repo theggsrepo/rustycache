@@ -271,7 +271,12 @@ impl App {
             scan_rx: None,
             job_rx: None,
             dry_run: true,
-            mode: DeleteMode::Trash,
+            // Android has no trash: deletion is always permanent there.
+            mode: if cfg!(target_os = "android") {
+                DeleteMode::Permanent
+            } else {
+                DeleteMode::Trash
+            },
             confirm_open: false,
             help_open: false,
             sort_by_size: true,
@@ -292,6 +297,12 @@ impl App {
 
     /// Checks GitHub Releases for a newer build in a background thread.
     fn start_update_check(&mut self) {
+        // Only installable builds (AppImage, Windows installer) can update
+        // themselves; elsewhere (deb, tarball, Android) skip the check.
+        if !updater::update_supported() {
+            self.update = UpdateState::Idle;
+            return;
+        }
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let res = updater::check_for_update();
@@ -540,20 +551,26 @@ impl App {
             ui.ctx().request_repaint_after(Duration::from_millis(120));
         }
 
+        // Narrow viewports (phones / Android): the sidebar is replaced by
+        // compact chips and stacked controls so the list keeps the width.
+        let compact = ui.ctx().content_rect().width() < 700.0;
+
         // Sidebar sits on the far left (download-manager style navigation).
-        egui::Panel::left("sidebar")
-            .resizable(false)
-            .exact_size(220.0)
-            .show(ui, |ui| {
-                self.ui_sidebar(ui);
-            });
+        if !compact {
+            egui::Panel::left("sidebar")
+                .resizable(false)
+                .exact_size(220.0)
+                .show(ui, |ui| {
+                    self.ui_sidebar(ui);
+                });
+        }
 
         egui::Panel::top("top_panel").show(ui, |ui| {
-            self.ui_top(ui);
+            self.ui_top(ui, compact);
         });
 
         egui::Panel::bottom("bottom_panel").show(ui, |ui| {
-            self.ui_bottom(ui);
+            self.ui_bottom(ui, compact);
         });
 
         egui::CentralPanel::default()
@@ -563,7 +580,7 @@ impl App {
                     .inner_margin(egui::Margin::same(12)),
             )
             .show(ui, |ui| {
-                self.ui_list(ui);
+                self.ui_list(ui, compact);
             });
 
         self.ui_confirm(ui.ctx());
@@ -593,13 +610,18 @@ impl App {
         if sidebar_item(ui, TEXTS.all_caches, total, self.filter.is_none()) {
             self.filter = None;
         }
-        for (kind, label) in [
-            (TargetKind::DefaultSelected, TEXTS.g_default),
-            (TargetKind::DefaultUnselected, TEXTS.g_cache),
-            (TargetKind::SizeOnly, TEXTS.g_system),
+        for kind in [
+            TargetKind::DefaultSelected,
+            TargetKind::DefaultUnselected,
+            TargetKind::SizeOnly,
         ] {
             let count = self.states.iter().filter(|s| s.target.kind == kind).count();
-            if sidebar_item(ui, label, count, self.filter == Some(kind)) {
+            if sidebar_item(
+                ui,
+                group_title(Some(kind)),
+                count,
+                self.filter == Some(kind),
+            ) {
                 self.filter = Some(kind);
             }
         }
@@ -639,15 +661,17 @@ impl App {
         ui.separator();
         ui.add_space(6.0);
 
-        // Delete method selection.
-        ui.label(egui::RichText::new(TEXTS.method).small().color(MUTED));
-        ui.radio_value(&mut self.mode, DeleteMode::Trash, TEXTS.m_trash);
-        ui.radio_value(&mut self.mode, DeleteMode::Permanent, TEXTS.m_permanent);
+        // Delete method selection (Android has no trash: always permanent).
+        if !cfg!(target_os = "android") {
+            ui.label(egui::RichText::new(TEXTS.method).small().color(MUTED));
+            ui.radio_value(&mut self.mode, DeleteMode::Trash, TEXTS.m_trash);
+            ui.radio_value(&mut self.mode, DeleteMode::Permanent, TEXTS.m_permanent);
+        }
 
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v0.2.1 · beta", ACCENT_BG, ACCENT);
+            pill(ui, "v0.2.2 · beta", ACCENT_BG, ACCENT);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -662,16 +686,38 @@ impl App {
     /// Top strip of the content area: current section title + description
     /// on the left; selected-total card and the filled Scan button on the
     /// right.
-    fn ui_top(&mut self, ui: &mut egui::Ui) {
+    fn ui_top(&mut self, ui: &mut egui::Ui, compact: bool) {
         ui.add_space(4.0);
+        let title = group_title(self.filter);
+
+        if compact {
+            // Narrow header: title + Scan on one row, selected total below.
+            ui.horizontal(|ui| {
+                ui.heading(egui::RichText::new(title).strong().color(TEXT));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let can_scan = !self.scanning() && !self.busy();
+                    let scan_btn =
+                        egui::Button::new(egui::RichText::new(TEXTS.scan).strong().color(BG))
+                            .fill(ACCENT)
+                            .min_size(Vec2::new(88.0, 32.0))
+                            .corner_radius(CornerRadius::same(9));
+                    if ui.add_enabled(can_scan, scan_btn).clicked() {
+                        self.start_scan();
+                    }
+                    if self.scanning() {
+                        ui.spinner();
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            let width = ui.available_width();
+            self.ui_total_card(ui, width);
+            ui.add_space(4.0);
+            return;
+        }
+
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                let title = match self.filter {
-                    None => TEXTS.all_caches,
-                    Some(TargetKind::DefaultSelected) => TEXTS.g_default,
-                    Some(TargetKind::DefaultUnselected) => TEXTS.g_cache,
-                    Some(TargetKind::SizeOnly) => TEXTS.g_system,
-                };
                 ui.heading(egui::RichText::new(title).strong().color(TEXT));
             });
 
@@ -757,50 +803,101 @@ impl App {
                 }
 
                 // Selected-total card.
-                egui::Frame::new()
-                    .fill(CARD)
-                    .stroke(Stroke::new(1.0, BORDER))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(egui::Margin::symmetric(12, 6))
-                    .show(ui, |ui| {
-                        // Wrap the content width: without this cap the
-                        // inner vertical layout justifies its labels to
-                        // the full remaining header width.
-                        ui.set_max_width(TOTAL_CARD_MAX_WIDTH);
-                        ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(TEXTS.total_label).small().color(MUTED));
-                            ui.horizontal(|ui| {
-                                // The total eases toward its new value when
-                                // scans land or the selection changes.
-                                let shown = ui.ctx().animate_value_with_time(
-                                    egui::Id::unique("selected_total"),
-                                    self.selected_size() as f32,
-                                    0.6,
-                                );
-                                ui.label(
-                                    egui::RichText::new(human_bytes(shown.round() as u64))
-                                        .strong()
-                                        .size(19.0)
-                                        .color(ACCENT),
-                                );
-                                if self.selected_unscanned() {
-                                    ui.label(
-                                        egui::RichText::new(TEXTS.unscanned_hint)
-                                            .small()
-                                            .color(WARN),
-                                    )
-                                    .on_hover_text(TEXTS.tip_unscanned);
-                                }
-                            });
-                        });
-                    });
+                self.ui_total_card(ui, TOTAL_CARD_MAX_WIDTH);
             });
         });
         ui.add_space(4.0);
     }
 
+    /// "SELECTED TOTAL" card: animated count-up of the selected size.
+    /// `max_width` wraps the card content so it never fills the header.
+    fn ui_total_card(&self, ui: &mut egui::Ui, max_width: f32) {
+        egui::Frame::new()
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                // Wrap the content width: without this cap the inner
+                // vertical layout justifies its labels to the full
+                // remaining width.
+                ui.set_max_width(max_width);
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new(TEXTS.total_label).small().color(MUTED));
+                    ui.horizontal(|ui| {
+                        // The total eases toward its new value when scans
+                        // land or the selection changes.
+                        let shown = ui.ctx().animate_value_with_time(
+                            egui::Id::unique("selected_total"),
+                            self.selected_size() as f32,
+                            0.6,
+                        );
+                        ui.label(
+                            egui::RichText::new(human_bytes(shown.round() as u64))
+                                .strong()
+                                .size(19.0)
+                                .color(ACCENT),
+                        );
+                        if self.selected_unscanned() {
+                            ui.label(
+                                egui::RichText::new(TEXTS.unscanned_hint)
+                                    .small()
+                                    .color(WARN),
+                            )
+                            .on_hover_text(TEXTS.tip_unscanned);
+                        }
+                    });
+                });
+            });
+    }
+
     /// Middle section: toolbar + grouped target cards.
-    fn ui_list(&mut self, ui: &mut egui::Ui) {
+    fn ui_list(&mut self, ui: &mut egui::Ui, compact: bool) {
+        if compact {
+            // Sidebar is hidden on narrow screens: category chips and the
+            // selection actions move to the top of the list instead.
+            ui.horizontal_wrapped(|ui| {
+                let total = self.states.len();
+                if filter_chip(ui, TEXTS.all_caches, total, self.filter.is_none()) {
+                    self.filter = None;
+                }
+                for kind in [
+                    TargetKind::DefaultSelected,
+                    TargetKind::DefaultUnselected,
+                    TargetKind::SizeOnly,
+                ] {
+                    let count = self.states.iter().filter(|s| s.target.kind == kind).count();
+                    if count == 0 {
+                        continue;
+                    }
+                    if filter_chip(
+                        ui,
+                        group_title(Some(kind)),
+                        count,
+                        self.filter == Some(kind),
+                    ) {
+                        self.filter = Some(kind);
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                let small = |t: &str| egui::RichText::new(t).small().color(TEXT);
+                if ui.add(egui::Button::new(small(TEXTS.select_all))).clicked() {
+                    for s in &mut self.states {
+                        if s.target.deletable() {
+                            s.selected = true;
+                        }
+                    }
+                }
+                if ui.add(egui::Button::new(small(TEXTS.clear_sel))).clicked() {
+                    for s in &mut self.states {
+                        s.selected = false;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
+
         // Compact toolbar: selection counter + sort toggle (Select All /
         // Clear live in the sidebar).
         ui.horizontal(|ui| {
@@ -853,12 +950,13 @@ impl App {
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
-                let groups: [(TargetKind, &str); 3] = [
-                    (TargetKind::DefaultSelected, TEXTS.g_default),
-                    (TargetKind::DefaultUnselected, TEXTS.g_cache),
-                    (TargetKind::SizeOnly, TEXTS.g_system),
+                let groups = [
+                    TargetKind::DefaultSelected,
+                    TargetKind::DefaultUnselected,
+                    TargetKind::SizeOnly,
                 ];
-                for (kind, title) in groups {
+                for kind in groups {
+                    let title = group_title(Some(kind));
                     // Sidebar filter: show only the selected category.
                     if let Some(active) = self.filter {
                         if active != kind {
@@ -921,7 +1019,7 @@ impl App {
                     ui.add_space(4.0);
 
                     for i in indices {
-                        self.ui_target_card(ui, i, max_size);
+                        self.ui_target_card(ui, i, max_size, compact);
                         ui.add_space(4.0);
                     }
                 }
@@ -932,7 +1030,7 @@ impl App {
     /// One target card: fixed minimum height so every card (thumbnails
     /// included) renders the same size, with animated hover/selection
     /// highlighting and an animated size bar.
-    fn ui_target_card(&mut self, ui: &mut egui::Ui, idx: usize, max_size: u64) {
+    fn ui_target_card(&mut self, ui: &mut egui::Ui, idx: usize, max_size: u64, compact: bool) {
         // Stable per-card ids for the animations.
         let card_id = egui::Id::unique(("target_card", idx));
 
@@ -961,68 +1059,148 @@ impl App {
             } = self.states.get_mut(idx).expect("target state");
             let status = status.clone();
 
-            card.horizontal(|ui| {
-                // Checkbox (hidden for read-only targets).
-                if target.deletable() {
-                    ui.add(egui::Checkbox::new(&mut *selected, ""));
-                } else {
-                    ui.label(egui::RichText::new("🔒").small())
-                        .on_hover_text(TEXTS.tip_lock);
-                }
-                ui.add_space(8.0);
+            if compact {
+                // Narrow card: checkbox, truncated name/path and a compact
+                // right-hand readout (size or status pill).
+                card.horizontal(|ui| {
+                    // Checkbox (hidden for read-only targets).
+                    if target.deletable() {
+                        ui.add(egui::Checkbox::new(&mut *selected, ""));
+                    } else {
+                        ui.label(egui::RichText::new("🔒").small());
+                    }
+                    ui.add_space(4.0);
 
-                // Name + full path.
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new(name_of(&target.path))
-                            .strong()
-                            .color(TEXT),
+                    // Reserve the right-hand width first so the two text
+                    // lines can truncate instead of pushing it off-screen.
+                    let right_w = 96.0;
+                    let text_w = (ui.available_width() - right_w).max(48.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(text_w, 40.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(text_w);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(name_of(&target.path))
+                                        .strong()
+                                        .color(TEXT),
+                                )
+                                .truncate(),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(target.label()).small().color(MUTED),
+                                )
+                                .truncate(),
+                            );
+                        },
                     );
-                    ui.label(egui::RichText::new(target.label()).small().color(MUTED));
-                });
-
-                // Right side: pills, file count, size.
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &status {
-                    ScanStatus::Pending => {
-                        pill(ui, TEXTS.st_pending, BORDER, MUTED);
-                    }
-                    ScanStatus::Scanning { .. } => {
-                        pill(ui, TEXTS.st_scanning, ACCENT_BG, ACCENT);
-                        ui.spinner();
-                    }
-                    ScanStatus::Done {
-                        size,
-                        files,
-                        errors,
-                        missing,
-                    } => {
-                        if *missing {
-                            pill(ui, TEXTS.st_missing, BORDER, MUTED)
-                                .on_hover_text(TEXTS.tip_missing);
-                        } else {
-                            if *errors > 0 {
-                                pill(ui, &format!("{errors} access denied"), WARN_BG, WARN)
-                                    .on_hover_text(TEXTS.tip_denied);
-                            } else if target.deletable() {
-                                pill(ui, TEXTS.st_ready, OK_BG, OK);
-                            } else {
-                                pill(ui, TEXTS.st_readonly, BORDER, MUTED);
-                            }
-                            ui.label(
-                                egui::RichText::new(format!("{files} files"))
-                                    .small()
-                                    .color(MUTED),
-                            );
-                            ui.label(
-                                egui::RichText::new(human_bytes(*size))
-                                    .strong()
-                                    .size(16.0)
-                                    .color(ACCENT),
-                            );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &status {
+                        ScanStatus::Pending => {
+                            pill(ui, TEXTS.st_pending, BORDER, MUTED);
                         }
-                    }
+                        ScanStatus::Scanning { .. } => {
+                            ui.spinner();
+                        }
+                        ScanStatus::Done {
+                            size,
+                            files,
+                            errors,
+                            missing,
+                        } => {
+                            if *missing {
+                                pill(ui, TEXTS.st_missing, BORDER, MUTED);
+                            } else {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(human_bytes(*size))
+                                            .strong()
+                                            .size(16.0)
+                                            .color(ACCENT),
+                                    );
+                                    if *errors > 0 {
+                                        ui.label(
+                                            egui::RichText::new(format!("{errors} denied"))
+                                                .small()
+                                                .color(WARN),
+                                        );
+                                    } else {
+                                        ui.label(
+                                            egui::RichText::new(format!("{files} files"))
+                                                .small()
+                                                .color(MUTED),
+                                        );
+                                    }
+                                });
+                            }
+                        }
+                    });
                 });
-            });
+            } else {
+                card.horizontal(|ui| {
+                    // Checkbox (hidden for read-only targets).
+                    if target.deletable() {
+                        ui.add(egui::Checkbox::new(&mut *selected, ""));
+                    } else {
+                        ui.label(egui::RichText::new("🔒").small())
+                            .on_hover_text(TEXTS.tip_lock);
+                    }
+                    ui.add_space(8.0);
+
+                    // Name + full path.
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(name_of(&target.path))
+                                .strong()
+                                .color(TEXT),
+                        );
+                        ui.label(egui::RichText::new(target.label()).small().color(MUTED));
+                    });
+
+                    // Right side: pills, file count, size.
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &status {
+                        ScanStatus::Pending => {
+                            pill(ui, TEXTS.st_pending, BORDER, MUTED);
+                        }
+                        ScanStatus::Scanning { .. } => {
+                            pill(ui, TEXTS.st_scanning, ACCENT_BG, ACCENT);
+                            ui.spinner();
+                        }
+                        ScanStatus::Done {
+                            size,
+                            files,
+                            errors,
+                            missing,
+                        } => {
+                            if *missing {
+                                pill(ui, TEXTS.st_missing, BORDER, MUTED)
+                                    .on_hover_text(TEXTS.tip_missing);
+                            } else {
+                                if *errors > 0 {
+                                    pill(ui, &format!("{errors} access denied"), WARN_BG, WARN)
+                                        .on_hover_text(TEXTS.tip_denied);
+                                } else if target.deletable() {
+                                    pill(ui, TEXTS.st_ready, OK_BG, OK);
+                                } else {
+                                    pill(ui, TEXTS.st_readonly, BORDER, MUTED);
+                                }
+                                ui.label(
+                                    egui::RichText::new(format!("{files} files"))
+                                        .small()
+                                        .color(MUTED),
+                                );
+                                ui.label(
+                                    egui::RichText::new(human_bytes(*size))
+                                        .strong()
+                                        .size(16.0)
+                                        .color(ACCENT),
+                                );
+                            }
+                        }
+                    });
+                });
+            }
 
             // Proportional size bar (relative to the largest target);
             // its fill grows in with an animation when the scan lands.
@@ -1057,11 +1235,54 @@ impl App {
     }
 
     /// Bottom strip, two rows: controls + status bar.
-    fn ui_bottom(&mut self, ui: &mut egui::Ui) {
+    fn ui_bottom(&mut self, ui: &mut egui::Ui, compact: bool) {
         ui.add_space(4.0);
 
-        // Row 1: dry-run switch, method, buttons.
-        ui.horizontal(|ui| {
+        let (fill, label) = if self.dry_run {
+            (WARN, TEXTS.clean_preview)
+        } else if self.mode == DeleteMode::Permanent {
+            (DANGER, TEXTS.clean_permanent)
+        } else {
+            (ACCENT, TEXTS.clean)
+        };
+        let has_selection = !self.selected_indices().is_empty();
+        let can_clean = has_selection && !self.busy() && !self.scanning();
+
+        if compact {
+            // Narrow layout: dry-run switch on its own row, then a
+            // full-width primary button.
+            ui.horizontal(|ui| {
+                switch(ui, &mut self.dry_run).on_hover_text(TEXTS.dry_run_tip);
+                ui.label(
+                    egui::RichText::new(TEXTS.dry_run)
+                        .strong()
+                        .color(if self.dry_run { WARN } else { TEXT }),
+                )
+                .on_hover_text(TEXTS.dry_run_tip);
+                if self.dry_run {
+                    pill(ui, TEXTS.preview, WARN_BG, WARN);
+                } else if self.mode == DeleteMode::Permanent {
+                    pill(ui, TEXTS.live, DANGER_BG, DANGER);
+                } else {
+                    pill(ui, TEXTS.live, ACCENT_BG, ACCENT);
+                }
+            });
+            ui.add_space(6.0);
+            let btn = egui::Button::new(egui::RichText::new(label).strong().color(BG))
+                .fill(fill)
+                .corner_radius(CornerRadius::same(8))
+                .min_size(Vec2::new(ui.available_width(), 40.0));
+            if ui
+                .add_enabled(can_clean, btn)
+                .on_disabled_hover_text(TEXTS.clean_disabled_tip)
+                .clicked()
+            {
+                self.confirm_open = true;
+            }
+            ui.add_space(6.0);
+        } else {
+            // Row 1: dry-run switch, method, buttons.
+            ui.horizontal(|ui| {
             // Dry-run mode as an animated toggle switch.
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -1086,18 +1307,8 @@ impl App {
             });
             ui.separator();
 
-            let has_selection = !self.selected_indices().is_empty();
-            let can_clean = has_selection && !self.busy() && !self.scanning();
-
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Primary clean button (rightmost); color reflects the mode.
-                let (fill, label) = if self.dry_run {
-                    (WARN, TEXTS.clean_preview)
-                } else if self.mode == DeleteMode::Permanent {
-                    (DANGER, TEXTS.clean_permanent)
-                } else {
-                    (ACCENT, TEXTS.clean)
-                };
                 let btn = egui::Button::new(egui::RichText::new(label).strong().color(BG))
                     .fill(fill)
                     .corner_radius(CornerRadius::same(8));
@@ -1109,18 +1320,20 @@ impl App {
                     self.confirm_open = true;
                 }
 
-                // Secondary pacman button.
-                if ui
-                    .add_enabled(!self.busy(), egui::Button::new(TEXTS.pacman))
-                    .on_hover_text(
-                        "Runs: pkexec paccache -rk2 (keeps the last 2 versions of each package)",
-                    )
-                    .clicked()
+                // Secondary pacman button (pacman only exists on Linux).
+                if cfg!(not(target_os = "android"))
+                    && ui
+                        .add_enabled(!self.busy(), egui::Button::new(TEXTS.pacman))
+                        .on_hover_text(
+                            "Runs: pkexec paccache -rk2 (keeps the last 2 versions of each package)",
+                        )
+                        .clicked()
                 {
                     self.start_pacman();
                 }
             });
         });
+        }
         ui.add_space(6.0);
 
         // Row 2: rounded status strip with a state dot.
@@ -1313,6 +1526,14 @@ impl App {
                         );
                         guide_section(
                             ui,
+                            "Android",
+                            &[
+                                "Install rustycache-*-android-arm64.apk (allow unknown sources)",
+                                "Optional: grant \"All files access\" in Settings to also clean other apps' caches",
+                            ],
+                        );
+                        guide_section(
+                            ui,
                             "Any OS — build from source",
                             &[
                                 "git clone https://github.com/theggsrepo/rustycache.git",
@@ -1466,6 +1687,36 @@ fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         if *on { BG } else { TEXT },
     );
     response
+}
+
+/// Display title of a target group / sidebar filter. On Android the
+/// "other folders" group is other apps' caches on shared storage.
+fn group_title(kind: Option<TargetKind>) -> &'static str {
+    match kind {
+        None => TEXTS.all_caches,
+        Some(TargetKind::DefaultSelected) => TEXTS.g_default,
+        Some(TargetKind::DefaultUnselected) => {
+            if cfg!(target_os = "android") {
+                "Other App Caches"
+            } else {
+                TEXTS.g_cache
+            }
+        }
+        Some(TargetKind::SizeOnly) => TEXTS.g_system,
+    }
+}
+
+/// Compact, tappable filter chip for narrow layouts: label + count.
+fn filter_chip(ui: &mut egui::Ui, label: &str, count: usize, selected: bool) -> bool {
+    let btn = egui::Button::new(
+        egui::RichText::new(format!("{label} · {count}"))
+            .small()
+            .color(if selected { ACCENT } else { TEXT }),
+    )
+    .fill(if selected { ACCENT_BG } else { CARD })
+    .stroke(Stroke::new(1.0, if selected { ACCENT } else { BORDER }))
+    .corner_radius(CornerRadius::same(9));
+    ui.add(btn).clicked()
 }
 
 /// One sidebar navigation item: label + count badge, highlighted when

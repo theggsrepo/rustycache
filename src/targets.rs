@@ -16,7 +16,8 @@ const EXCLUDED_HOME_RELATIVE: &[&str] = &[".claude", ".config", ".local/share"];
 
 /// Varsayılan olarak seçili gelen hedefler (ev dizinine göreli).
 /// Linux/FreeBSD ve diğer unix'lerde `~/.cache` düzeni geçerlidir.
-#[cfg(unix)]
+/// (Android kendi özel [`android`] hedeflerini kullanır.)
+#[cfg(all(unix, not(target_os = "android")))]
 const DEFAULT_SELECTED_HOME_RELATIVE: &[&str] = &[
     ".cache/thumbnails",
     ".cache/paru/clone",
@@ -74,29 +75,150 @@ impl Target {
         !matches!(self.kind, TargetKind::SizeOnly)
     }
 
-    /// Görüntüleme etiketi: ev dizini `~` olarak kısaltılır.
+    /// Görüntüleme etiketi: ev dizini `~` olarak kısaltılır (Android'de
+    /// `/storage/emulated/0` → `/sdcard`).
     pub fn label(&self) -> String {
-        if let Some(home) = std::env::home_dir() {
+        if let Some(home) = home_dir() {
             if let Ok(rest) = self.path.strip_prefix(&home) {
                 return format!("~/{}", rest.display());
             }
+        }
+        #[cfg(target_os = "android")]
+        if let Ok(rest) = self.path.strip_prefix("/storage/emulated/0") {
+            return format!("/sdcard/{}", rest.display());
         }
         self.path.display().to_string()
     }
 }
 
-/// Ev dizini (`dirs` crate'i üzerinden).
+/// Platform ev dizini: Android'de uygulamanın özel veri dizini (Android'de
+/// `$HOME` yoktur), diğer platformlarda `dirs::home_dir()`.
+pub fn home_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        android::data_dir()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        dirs::home_dir()
+    }
+}
+
+/// Android: uygulamaya özel dizinler JNI olmadan, `/proc/self/cmdline`'dan
+/// okunan paket adı üzerinden türetilir. Paylaşılan depolamadaki diğer
+/// uygulamaların önbellekleri yalnızca okunabiliyorsa (Android 11+ için
+/// "Tüm dosyalara erişim" izni) keşfedilir.
+#[cfg(target_os = "android")]
+mod android {
+    use super::*;
+
+    /// Paket adı (`com.theggsrepo.rustycache`), `/proc/self/cmdline`'dan.
+    fn package_name() -> Option<String> {
+        let raw = std::fs::read("/proc/self/cmdline").ok()?;
+        let first = raw.split(|&b| b == 0).next()?;
+        let name = String::from_utf8(first.to_vec()).ok()?;
+        let name = name.trim().to_string();
+        if name.is_empty() || !name.contains('.') || name.contains('/') || name.contains(':') {
+            return None;
+        }
+        Some(name)
+    }
+
+    /// Uygulamanın özel veri dizini (`/data/user/0/<paket>`).
+    pub(super) fn data_dir() -> Option<PathBuf> {
+        let pkg = package_name()?;
+        for base in ["/data/user/0", "/data/data"] {
+            let dir = Path::new(base).join(&pkg);
+            if dir.is_dir() {
+                return Some(dir);
+            }
+        }
+        None
+    }
+
+    fn external_storage() -> PathBuf {
+        std::env::var_os("EXTERNAL_STORAGE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/storage/emulated/0"))
+    }
+
+    /// Uygulamanın kendi iç önbelleği (`.../cache`).
+    pub(super) fn internal_cache() -> Option<PathBuf> {
+        data_dir().map(|d| d.join("cache"))
+    }
+
+    /// Uygulamanın kendi dış önbelleği (`/sdcard/Android/data/<paket>/cache`).
+    pub(super) fn external_cache() -> Option<PathBuf> {
+        let p = external_storage()
+            .join("Android/data")
+            .join(package_name()?)
+            .join("cache");
+        p.is_dir().then_some(p)
+    }
+
+    /// Galeri küçük resim önbelleği (okunabiliyorsa).
+    pub(super) fn thumbnails() -> Option<PathBuf> {
+        let p = external_storage().join("DCIM/.thumbnails");
+        p.is_dir().then_some(p)
+    }
+
+    /// Paylaşılan depolamadaki diğer uygulamaların `cache` klasörleri.
+    /// Erişilemeyenler (Android 11+ kısıtı) sessizce atlanır.
+    pub(super) fn other_app_caches() -> Vec<Target> {
+        let data_root = external_storage().join("Android/data");
+        let own = package_name();
+        let Ok(entries) = std::fs::read_dir(&data_root) else {
+            return Vec::new();
+        };
+        let mut targets: Vec<Target> = entries
+            .flatten()
+            .filter_map(|e| {
+                let pkg = e.file_name().to_string_lossy().into_owned();
+                if own.as_deref() == Some(pkg.as_str()) || pkg.starts_with('.') {
+                    return None;
+                }
+                let cache = e.path().join("cache");
+                if cache.is_dir() {
+                    Some(Target {
+                        path: cache,
+                        kind: TargetKind::DefaultUnselected,
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect();
+        targets.sort_by(|a, b| a.path.cmp(&b.path));
+        targets
+    }
+}
+
+/// Ev dizini (platforma özgü, bkz. [`home_dir`]).
 fn home() -> PathBuf {
-    dirs::home_dir().expect("ev dizini bulunamadı (HOME ayarlı mı?)")
+    home_dir().expect("ev dizini bulunamadı (HOME ayarlı mı?)")
 }
 
 /// Varsayılan seçili hedeflerin mutlak yolları.
 fn default_selected_paths() -> Vec<PathBuf> {
-    let home = home();
-    DEFAULT_SELECTED_HOME_RELATIVE
-        .iter()
-        .map(|rel| home.join(rel))
+    #[cfg(target_os = "android")]
+    {
+        [
+            android::internal_cache(),
+            android::external_cache(),
+            android::thumbnails(),
+        ]
+        .into_iter()
+        .flatten()
         .collect()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let home = home();
+        DEFAULT_SELECTED_HOME_RELATIVE
+            .iter()
+            .map(|rel| home.join(rel))
+            .collect()
+    }
 }
 
 /// Hariç tutulan mutlak yollar.
@@ -114,18 +236,20 @@ fn is_excluded(path: &Path) -> bool {
 }
 
 /// İki yoldan biri diğerinin altında mı (ya da aynılar mı)?
+#[cfg(not(target_os = "android"))]
 fn is_related(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
 /// Keşfedilebilir önbellek kökü: unix'te `~/.cache`.
 /// Windows'ta güvenilir bir karşılığı olmadığından keşif yapılmaz.
+#[cfg(not(target_os = "android"))]
 fn cache_root() -> Option<PathBuf> {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "android")))]
     {
         Some(home().join(".cache"))
     }
-    #[cfg(not(unix))]
+    #[cfg(any(not(unix), target_os = "android"))]
     {
         None
     }
@@ -137,36 +261,43 @@ fn cache_root() -> Option<PathBuf> {
 /// Varsayılan seçili hedeflerin kendisi ve üst/alt klasörleri atlanır ki bir
 /// dizin iki kez listelenmesin ve boyutlar çift sayılmasın.
 pub fn discover_unselected_cache_targets() -> Vec<Target> {
-    let Some(cache_dir) = cache_root() else {
-        return Vec::new();
-    };
-    let selected = default_selected_paths();
-
-    let mut targets = Vec::new();
-    let entries = match std::fs::read_dir(&cache_dir) {
-        Ok(entries) => entries,
-        Err(_) => return targets, // ~/.cache yok ya da okunamıyor: sessizce boş dön
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        if is_excluded(&path) {
-            continue;
-        }
-        if selected.iter().any(|sel| is_related(&path, sel)) {
-            continue;
-        }
-        targets.push(Target {
-            path,
-            kind: TargetKind::DefaultUnselected,
-        });
+    #[cfg(target_os = "android")]
+    {
+        android::other_app_caches()
     }
+    #[cfg(not(target_os = "android"))]
+    {
+        let Some(cache_dir) = cache_root() else {
+            return Vec::new();
+        };
+        let selected = default_selected_paths();
 
-    targets.sort_by(|a, b| a.path.cmp(&b.path));
-    targets
+        let mut targets = Vec::new();
+        let entries = match std::fs::read_dir(&cache_dir) {
+            Ok(entries) => entries,
+            Err(_) => return targets, // ~/.cache yok ya da okunamıyor: sessizce boş dön
+        };
+
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if is_excluded(&path) {
+                continue;
+            }
+            if selected.iter().any(|sel| is_related(&path, sel)) {
+                continue;
+            }
+            targets.push(Target {
+                path,
+                kind: TargetKind::DefaultUnselected,
+            });
+        }
+
+        targets.sort_by(|a, b| a.path.cmp(&b.path));
+        targets
+    }
 }
 
 /// Tüm hedefleri toplar: varsayılan seçililer + keşfedilen `~/.cache`

@@ -93,8 +93,8 @@ Every push to `main` runs [CI](.github/workflows/ci.yml) — `cargo check --all-
 
 - **Auto-scan on launch** — sizes, file counts and per-target status the moment the app opens.
 - **Parallel scanning** — one worker per core (capped), progress streamed over a channel; the UI never blocks.
-- **Dry-run by default** — see exactly what would be cleaned before anything happens.
-- **Trash by default** — files go to the platform trash (Linux freedesktop trash, Windows Recycle Bin); optional permanent deletion.
+- **Dry-run by default** — a prominent toggle switch with an amber **PREVIEW** badge (or a blue/red **LIVE** badge once real deletion is armed) sits in the bottom bar; while on, nothing is deleted and you get a full report.
+- **Trash by default** — files go to the platform trash (Linux freedesktop trash, Windows Recycle Bin); optional permanent deletion (selectable in the sidebar).
 - **Safety first**:
   - `~/.claude`, `~/.config`, `~/.local/share` are never listed or cleanable.
   - Symlinked roots are rejected; the walker never follows symlinks (`follow_links(false)`).
@@ -102,7 +102,8 @@ Every push to `main` runs [CI](.github/workflows/ci.yml) — `cargo check --all-
   - Filesystem roots (`/`, `C:\`, …) and the home directory itself are refused.
   - A confirmation dialog is always required before cleaning.
 - **Pacman cache trimming** (Linux) — one click runs `pkexec paccache -rk2` (keeps the last 2 versions of each package); only offered when both `paccache` and `pkexec` are available.
-- **Modern dark UI** — Catppuccin-inspired palette, animated hover/selection highlights, size bars that grow in when a scan lands, a pulsing status dot and colored status pills.
+- **Download-manager-style layout** — a sidebar with category navigation and live counts (All Caches, Default Caches, Other `~/.cache` Folders, System), selection actions and method choice; the content area lists the caches as cards; the bottom bar holds the mode switch, actions and a status strip.
+- **Modern dark UI** — Catppuccin-inspired palette, animated hover/selection highlights, an animated dry-run switch, size bars that grow in when a scan lands, a pulsing status dot and colored status pills.
 - **Sort by size or name** — largest caches first (default), unscanned targets sink to the bottom.
 - **In-app installation guide** — the **Help** button in the top bar shows how to install RustyCache on every OS.
 

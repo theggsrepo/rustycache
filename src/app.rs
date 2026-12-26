@@ -70,7 +70,7 @@ const CARD_MAX_HEIGHT: f32 = 60.0;
 
 /// Maximum content width of the "SELECTED TOTAL" card in the top bar,
 /// so it wraps its content instead of filling the whole header.
-const TOTAL_CARD_MAX_WIDTH: f32 = 240.0;
+const TOTAL_CARD_MAX_WIDTH: f32 = 190.0;
 
 // ----------------------------------------------------------------------
 // UI strings (English)

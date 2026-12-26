@@ -8,12 +8,12 @@
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v0.2.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v0.2.1-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-beta-f9e2af)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> ⚠️ **Beta software (v0.2.0).** Windows builds are compiled by CI on native
+> ⚠️ **Beta software (v0.2.1).** Windows builds are compiled by CI on native
 > runners; use dry-run first and report issues.
 
 A modern dark-themed desktop GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
@@ -45,23 +45,23 @@ Uninstall: append `-- --uninstall` when piping, or run `./install.sh --uninstall
 
 | Distro | Command |
 |---|---|
-| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_0.2.0_amd64.deb` |
-| Any Linux (AppImage) | `chmod +x rustycache-v0.2.0-x86_64.AppImage && ./rustycache-v0.2.0-x86_64.AppImage` |
-| Any Linux (tarball) | `tar xzf rustycache-0.2.0-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_0.2.1_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v0.2.1-x86_64.AppImage && ./rustycache-v0.2.1-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-0.2.1-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
 | Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
 
 **Installable AppImage** — register it in your application menu:
 
 ```sh
-./packaging/install-appimage.sh rustycache-v0.2.0-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh rustycache-v0.2.1-x86_64.AppImage   # menu entry + ~/.local/bin
 ./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
 ### Windows
 
-- **Installer:** run `rustycache-setup-v0.2.0.exe` — installs to Program Files, adds Start-menu
+- **Installer:** run `rustycache-setup-v0.2.1.exe` — installs to Program Files, adds Start-menu
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
-- **Portable:** unzip `rustycache-v0.2.0-windows-x86_64.zip` and run `rustycache.exe`.
+- **Portable:** unzip `rustycache-v0.2.1-windows-x86_64.zip` and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
 
 ### FreeBSD
@@ -74,15 +74,15 @@ rustycache
 
 ## Downloads
 
-All packages are attached to the [**v0.2.0 release**](https://github.com/theggsrepo/rustycache/releases/tag/v0.2.0):
+All packages are attached to the [**v0.2.1 release**](https://github.com/theggsrepo/rustycache/releases/tag/v0.2.1):
 
 | Platform | Asset |
 |---|---|
-| Linux (Debian-like) | [`rustycache_0.2.0_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.0/rustycache_0.2.0_amd64.deb) |
-| Linux (any distro) | [`rustycache-v0.2.0-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.0/rustycache-v0.2.0-x86_64.AppImage) · [`rustycache-0.2.0-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.0/rustycache-0.2.0-linux-x86_64.tar.gz) |
-| Windows (installer) | [`rustycache-setup-v0.2.0.exe`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.0/rustycache-setup-v0.2.0.exe) |
-| Windows (portable) | [`rustycache-v0.2.0-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.0/rustycache-v0.2.0-windows-x86_64.zip) |
-| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.0/rustycache-freebsd-amd64.tar.gz) |
+| Linux (Debian-like) | [`rustycache_0.2.1_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.1/rustycache_0.2.1_amd64.deb) |
+| Linux (any distro) | [`rustycache-v0.2.1-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.1/rustycache-v0.2.1-x86_64.AppImage) · [`rustycache-0.2.1-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.1/rustycache-0.2.1-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v0.2.1.exe`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.1/rustycache-setup-v0.2.1.exe) |
+| Windows (portable) | [`rustycache-v0.2.1-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.1/rustycache-v0.2.1-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.1/rustycache-freebsd-amd64.tar.gz) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
 [Release builds](.github/workflows/release.yml) on native runners (FreeBSD builds in a FreeBSD VM).

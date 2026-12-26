@@ -647,7 +647,7 @@ impl App {
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v0.2.0 · beta", ACCENT_BG, ACCENT);
+            pill(ui, "v0.2.1 · beta", ACCENT_BG, ACCENT);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",

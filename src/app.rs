@@ -142,7 +142,7 @@ const TEXTS: Strings = Strings {
     tip_lock: "This target is shown for its size only; it cannot be deleted here",
     tip_missing: "The target directory does not exist on disk.",
     tip_denied: "Some files could not be read (permission denied); the size may be incomplete.",
-    dry_run: "Dry-run (preview, delete nothing)",
+    dry_run: "Dry-run",
     dry_run_tip: "While enabled nothing is deleted; only a report of what would be cleaned",
     preview: "PREVIEW",
     method: "Method:",
@@ -152,7 +152,7 @@ const TEXTS: Strings = Strings {
     clean_preview: "Preview Clean",
     clean_permanent: "Delete Permanently",
     clean_disabled_tip: "Select targets to clean, or wait for the scan to finish",
-    pacman: "Trim Pacman Cache (keep 2)",
+    pacman: "Trim Pacman Cache",
     confirm_title: "Confirm Deletion",
     row_targets: "Targets",
     row_total: "Total size",
@@ -348,6 +348,12 @@ impl App {
                 }
                 Ok(ScanEvent::Done) => {
                     keep = false;
+                    let targets = self.states.len();
+                    self.summary = format!(
+                        "Scan complete: {} targets, {} scanned in total.",
+                        targets,
+                        human_bytes(self.all_scanned_size())
+                    );
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -723,7 +729,7 @@ impl App {
             } = self.states.get_mut(idx).expect("target state");
             let status = status.clone();
 
-            card.horizontal_top(|ui| {
+            card.horizontal(|ui| {
                 // Checkbox (hidden for read-only targets).
                 if target.deletable() {
                     ui.add(egui::Checkbox::new(&mut *selected, ""));
@@ -862,6 +868,7 @@ impl App {
                 // Secondary pacman button.
                 if ui
                     .add_enabled(!self.busy(), egui::Button::new(TEXTS.pacman))
+                    .on_hover_text("Runs: pkexec paccache -rk2 (keeps the last 2 versions of each package)")
                     .clicked()
                 {
                     self.start_pacman();
@@ -1181,16 +1188,19 @@ fn apply_theme(ctx: &egui::Context) {
 // Widgets / drawing helpers
 // ----------------------------------------------------------------------
 
-/// Small colored pill (badge) with a short text.
+/// Small colored pill (badge) with a short text. Drawn manually at an
+/// exact size so surrounding layouts can never stretch it vertically.
 fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) -> egui::Response {
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(CornerRadius::same(7))
-        .inner_margin(egui::Margin::symmetric(8, 2))
-        .show(ui, |ui| {
-            ui.label(egui::RichText::new(text).small().strong().color(fg));
-        })
-        .response
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), egui::FontId::proportional(12.5), fg);
+    let pad = Vec2::new(8.0, 3.0);
+    let size = galley.size() + pad * 2.0;
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
+    ui.painter()
+        .galley(rect.min + pad, galley, fg);
+    response
 }
 
 /// Thin proportional size bar (relative to the largest target). The fill

@@ -7,13 +7,14 @@
 **Blazing-fast, safe cache cleaning — dry-run first, trash by default.**
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
+[![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
 [![release](https://img.shields.io/badge/release-v0.1.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-beta-f9e2af)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> ⚠️ **Beta software.** Windows builds are compiled by CI without local
-> testing — use dry-run first and report issues.
+> ⚠️ **Beta software (v0.1.0).** Windows builds are compiled by CI on native
+> runners; use dry-run first and report issues.
 
 A modern dark-themed desktop GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
 cleaning caches on Linux, Windows and FreeBSD. It scans in parallel on background threads, so the UI
@@ -22,11 +23,17 @@ confirmation, and dry-run is on by default.**
 
 </div>
 
+## Screenshots
+
+![RustyCache main window](assets/screenshot.png)
+
+![RustyCache demo](assets/demo.gif)
+
 ## Quick install (TUI installer)
 
-One command — detects your distro, offers the native package when there is one
-(AUR on Arch-like, `.deb` on Debian-like) and falls back to a tarball or
-building from source:
+One command — detects your distro, installs the native package when there is one
+(`.deb` on Debian-like systems) and falls back to a release tarball or building
+from source:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.sh | bash
@@ -34,68 +41,53 @@ curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.
 
 Uninstall: append `-- --uninstall` when piping, or run `./install.sh --uninstall`.
 
-### Arch Linux / CachyOS (AUR)
+### Linux
+
+| Distro | Command |
+|---|---|
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_0.1.0_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v0.1.0-x86_64.AppImage && ./rustycache-v0.1.0-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-0.1.0-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
+| Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
+
+**Installable AppImage** — register it in your application menu:
 
 ```sh
-paru -S rustycache     # or: yay -S rustycache
+./packaging/install-appimage.sh rustycache-v0.1.0-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
-### Debian / Ubuntu / Mint
+### Windows
+
+- **Installer:** run `rustycache-setup-v0.1.0.exe` — installs to Program Files, adds Start-menu
+  and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
+- **Portable:** unzip `rustycache-v0.1.0-windows-x86_64.zip` and run `rustycache.exe`.
+- The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
+
+### FreeBSD
 
 ```sh
-sudo apt install ./rustycache_*_amd64.deb
-```
-
-### Any Linux (tarball)
-
-```sh
-tar xzf rustycache-*-linux-x86_64.tar.gz
-sudo cp stage/rustycache /usr/local/bin/
+tar xzf rustycache-freebsd-amd64.tar.gz
+sudo cp rustycache /usr/local/bin/
+rustycache
 ```
 
 ## Downloads
 
-Grab the latest build for your platform from the
-[**Releases**](https://github.com/theggsrepo/rustycache/releases) page:
+All packages are attached to the [**v0.1.0 release**](https://github.com/theggsrepo/rustycache/releases/tag/v0.1.0):
 
-| Platform | File |
+| Platform | Asset |
 |---|---|
-| Linux (Debian-like) | `rustycache_<ver>_amd64.deb` |
-| Linux (any distro) | `rustycache-<ver>-x86_64.AppImage` or `rustycache-<ver>-linux-x86_64.tar.gz` |
-| Windows (installer) | `rustycache-setup-v<ver>.exe` — start-menu/desktop shortcuts, Add/Remove Programs entry, uninstaller |
-| Windows (portable) | `rustycache-<ver>-windows-x86_64.zip` (contains `rustycache.exe`) |
-| FreeBSD | `rustycache-freebsd-amd64.tar.gz` |
+| Linux (Debian-like) | [`rustycache_0.1.0_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v0.1.0/rustycache_0.1.0_amd64.deb) |
+| Linux (any distro) | [`rustycache-v0.1.0-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v0.1.0/rustycache-v0.1.0-x86_64.AppImage) · [`rustycache-0.1.0-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.1.0/rustycache-0.1.0-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v0.1.0.exe`](https://github.com/theggsrepo/rustycache/releases/download/v0.1.0/rustycache-setup-v0.1.0.exe) |
+| Windows (portable) | [`rustycache-v0.1.0-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v0.1.0/rustycache-v0.1.0-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.1.0/rustycache-freebsd-amd64.tar.gz) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
-[GitHub Actions](.github/workflows/release.yml) on native runners
-(FreeBSD builds in a FreeBSD VM). Every push is also
-[checked and tested](.github/workflows/ci.yml) on Linux and Windows.
-
-### Installable AppImage
-
-The AppImage is portable (just run it), but it can also install itself into
-your application menu:
-
-```sh
-chmod +x rustycache-*-x86_64.AppImage
-./packaging/install-appimage.sh rustycache-*-x86_64.AppImage   # menu entry + ~/.local/bin
-./packaging/install-appimage.sh --uninstall                    # remove again
-```
-
-## How it works
-
-RustyCache never deletes anything on its own — every clean goes through the same guarded pipeline:
-
-```mermaid
-flowchart LR
-    A[Auto-scan on launch] --> B{Target safe?}
-    B -- "symlink / outside root / ~/.config, ~/.claude, ~/.local/share" --> X[Rejected]
-    B -- ok --> C[User selects targets]
-    C --> D[Dry-run report\nnothing deleted]
-    D --> E[Confirmation dialog]
-    E -- confirmed --> F[Trash by default\nor permanent delete]
-    F --> G[Per-target summary\nerrors counted, never fatal]
-```
+[Release builds](.github/workflows/release.yml) on native runners (FreeBSD builds in a FreeBSD VM).
+Every push to `main` runs [CI](.github/workflows/ci.yml) — `cargo check --all-targets` and
+`cargo test` on Linux and Windows.
 
 ## Features
 
@@ -107,10 +99,27 @@ flowchart LR
   - `~/.claude`, `~/.config`, `~/.local/share` are never listed or cleanable.
   - Symlinked roots are rejected; the walker never follows symlinks (`follow_links(false)`).
   - Every entry is verified to be inside the target root before deletion.
+  - Filesystem roots (`/`, `C:\`, …) and the home directory itself are refused.
   - A confirmation dialog is always required before cleaning.
 - **Pacman cache trimming** (Linux) — one click runs `pkexec paccache -rk2` (keeps the last 2 versions of each package); only offered when both `paccache` and `pkexec` are available.
-- **Modern dark UI** — Catppuccin-inspired palette, hover-highlighting cards, proportional size bars and colored status pills.
+- **Modern dark UI** — Catppuccin-inspired palette, animated hover/selection highlights, size bars that grow in when a scan lands, a pulsing status dot and colored status pills.
+- **Sort by size or name** — largest caches first (default), unscanned targets sink to the bottom.
 - **In-app installation guide** — the **Help** button in the top bar shows how to install RustyCache on every OS.
+
+## How it works
+
+RustyCache never deletes anything on its own — every clean goes through the same guarded pipeline:
+
+```mermaid
+flowchart LR
+    A[Auto-scan on launch] --> B{Target safe?}
+    B -- "symlink / outside root / ~/.config, ~/.claude, ~/.local/share / filesystem root" --> X[Rejected]
+    B -- ok --> C[User selects targets]
+    C --> D[Dry-run report\nnothing deleted]
+    D --> E[Confirmation dialog]
+    E -- confirmed --> F[Trash by default\nor permanent delete]
+    F --> G[Per-target summary\nerrors counted, never fatal]
+```
 
 ## What it scans
 
@@ -131,7 +140,7 @@ Permission-denied and missing paths are skipped and counted — a scan never fai
    - **Trash** — move to the trash (recoverable).
    - **Permanent** — delete for good (red warning, cannot be undone).
 4. Press **Clean Selected** and confirm.
-5. (Linux) Use **Trim Pacman Cache (keep 2)** to shrink `/var/cache/pacman/pkg` via `paccache`.
+5. (Linux) Use **Trim Pacman Cache** to shrink `/var/cache/pacman/pkg` via `pkexec paccache -rk2`.
 
 ## Building from source
 
@@ -150,16 +159,52 @@ Or install straight from a checkout:
 cargo install --path .
 ```
 
+Run the tests:
+
+```sh
+cargo test
+```
+
 ### Packaging scripts
 
 | Script | Output |
 |---|---|
-| `packaging/build-deb.sh` | `dist/rustycache_<ver>_<arch>.deb` |
-| `packaging/build-appimage.sh` | `rustycache-<ver>-<arch>.AppImage` |
+| `packaging/build-deb.sh` | `dist/rustycache_<ver>_<arch>.deb` (uses `dpkg-deb`, or `ar`+`tar` on Arch) |
+| `packaging/build-appimage.sh` | `rustycache-<ver>-<arch>.AppImage` (downloads linuxdeploy on first use) |
 | `packaging/install-appimage.sh` | installs an AppImage into the application menu |
-| `packaging/aur/PKGBUILD` | AUR package source |
-| `packaging/windows/rustycache.nsi` | Windows installer (built by CI with NSIS) |
+| `packaging/aur/PKGBUILD` | AUR package source (Arch) |
+| `packaging/windows/rustycache.nsi` | Windows installer script (built by CI with NSIS) |
 | `install.sh` | universal TUI installer |
+
+## Project layout
+
+```
+src/
+  main.rs        entry point (eframe, glow backend)
+  app.rs         egui UI: theme, animations, target cards, dialogs
+  scanner.rs     parallel size/file scanner (std::thread + mpsc + walkdir)
+  cleaner.rs     trash/permanent deletion, safety guards, paccache wrapper
+  targets.rs     per-OS cache target definitions
+assets/          logo.svg, screenshot.png, demo.gif
+packaging/       .desktop, deb/appimage/aur/nsis build files, icon.png
+install.sh       universal TUI installer
+.github/         ci.yml, release.yml
+```
+
+## Star history
+
+<a href="https://www.star-history.com/#theggsrepo/rustycache&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=theggsrepo/rustycache&type=Date&theme=dark"/>
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=theggsrepo/rustycache&type=Date"/>
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=theggsrepo/rustycache&type=Date"/>
+  </picture>
+</a>
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `cargo test` and `cargo fmt --check` before opening
+a PR — CI runs the same checks on Linux and Windows.
 
 ## License
 

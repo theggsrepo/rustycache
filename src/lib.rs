@@ -1,8 +1,11 @@
-//! RustyCache — library + Android entry point.
+//! RustyCache — library + platform entry points.
 //!
 //! The desktop binary (`src/main.rs`) simply calls [`run`]. On Android the
-//! same crate is built as a `cdylib` and entered through [`android_main`].
+//! same crate is built as a `cdylib` and entered through `android_main` in
+//! [`android`].
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod app;
 pub mod cleaner;
 pub mod scanner;
@@ -29,27 +32,4 @@ pub fn run() -> eframe::Result<()> {
         options,
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
     )
-}
-
-/// Android entry point called by `android-activity`'s `NativeActivity` glue
-/// on a dedicated native thread. The `AndroidApp` handle must be handed to
-/// eframe/winit so it can create the event loop.
-#[cfg(target_os = "android")]
-mod android {
-    use eframe::NativeOptions;
-    use winit::platform::android::activity::AndroidApp;
-
-    #[unsafe(no_mangle)]
-    fn android_main(app: AndroidApp) {
-        let options = NativeOptions {
-            renderer: eframe::Renderer::Glow,
-            android_app: Some(app),
-            ..Default::default()
-        };
-        let _ = eframe::run_native(
-            "RustyCache",
-            options,
-            Box::new(|cc| Ok(Box::new(crate::app::App::new(cc)))),
-        );
-    }
 }

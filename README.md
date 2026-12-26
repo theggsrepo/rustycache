@@ -8,12 +8,12 @@
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v0.2.2-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v0.2.3-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-beta-f9e2af)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD%20%7C%20Android-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> ⚠️ **Beta software (v0.2.2).** Windows and Android builds are compiled by CI; use dry-run first and report issues.
+> ⚠️ **Beta software (v0.2.3).** Windows and Android builds are compiled by CI; use dry-run first and report issues.
 
 A modern dark-themed GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
 cleaning caches on Linux, Windows, FreeBSD and Android. It scans in parallel on background threads,
@@ -44,23 +44,23 @@ Uninstall: append `-- --uninstall` when piping, or run `./install.sh --uninstall
 
 | Distro | Command |
 |---|---|
-| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_0.2.2_amd64.deb` |
-| Any Linux (AppImage) | `chmod +x rustycache-v0.2.2-x86_64.AppImage && ./rustycache-v0.2.2-x86_64.AppImage` |
-| Any Linux (tarball) | `tar xzf rustycache-0.2.2-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_0.2.3_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v0.2.3-x86_64.AppImage && ./rustycache-v0.2.3-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-0.2.3-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
 | Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
 
 **Installable AppImage** — register it in your application menu:
 
 ```sh
-./packaging/install-appimage.sh rustycache-v0.2.2-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh rustycache-v0.2.3-x86_64.AppImage   # menu entry + ~/.local/bin
 ./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
 ### Windows
 
-- **Installer:** run `rustycache-setup-v0.2.2.exe` — installs to Program Files, adds Start-menu
+- **Installer:** run `rustycache-setup-v0.2.3.exe` — installs to Program Files, adds Start-menu
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
-- **Portable:** unzip `rustycache-v0.2.2-windows-x86_64.zip` and run `rustycache.exe`.
+- **Portable:** unzip `rustycache-v0.2.3-windows-x86_64.zip` and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
 
 ### FreeBSD
@@ -77,32 +77,34 @@ RustyCache for Android is a NativeActivity app (ARM64, Android 7.0+), signed wit
 key for sideloading:
 
 ```sh
-adb install rustycache-0.2.2-android-arm64.apk
+adb install rustycache-0.2.3-android-arm64.apk
 # or copy the .apk to the phone and open it (allow "Install unknown apps")
 ```
 
 - **Works out of the box** on the app's own cache folders (`/data/user/0/com.theggsrepo.rustycache/cache`
   and its external cache under `/sdcard/Android/data/...`), plus gallery thumbnails when readable.
-- **Optional — other apps' caches:** grant **All files access** (Settings → Apps → RustyCache →
-  Permissions, or `adb shell appops set com.theggsrepo.rustycache MANAGE_EXTERNAL_STORAGE allow`) to
-  discover and clean other apps' `cache` folders on shared storage. Without it those folders are
-  simply not listed.
+- **Optional — other apps' caches:** Android 11+ hides `/sdcard/Android/data` until you grant
+  **All files access** (Settings → Apps → RustyCache → Permissions, or
+  `adb shell appops set com.theggsrepo.rustycache MANAGE_EXTERNAL_STORAGE allow`). While the
+  permission is missing the app shows an **Allow access** banner that opens the right settings
+  screen; once granted, the list refreshes and rescans automatically and other apps' `cache`
+  folders appear under *Other App Caches*.
 - Android has no trash can, so on Android deletion is always permanent (dry-run still defaults to on).
 - The UI adapts to phone screens: the sidebar collapses into filter chips, controls stack vertically
   and buttons span the full width. On tablets (≥ 700 dp wide) the desktop layout is used.
 
 ## Downloads
 
-All packages are attached to the [**v0.2.2 release**](https://github.com/theggsrepo/rustycache/releases/tag/v0.2.2):
+All packages are attached to the [**v0.2.3 release**](https://github.com/theggsrepo/rustycache/releases/tag/v0.2.3):
 
 | Platform | Asset |
 |---|---|
-| Linux (Debian-like) | [`rustycache_0.2.2_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.2/rustycache_0.2.2_amd64.deb) |
-| Linux (any distro) | [`rustycache-v0.2.2-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.2/rustycache-v0.2.2-x86_64.AppImage) · [`rustycache-0.2.2-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.2/rustycache-0.2.2-linux-x86_64.tar.gz) |
-| Windows (installer) | [`rustycache-setup-v0.2.2.exe`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.2/rustycache-setup-v0.2.2.exe) |
-| Windows (portable) | [`rustycache-v0.2.2-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.2/rustycache-v0.2.2-windows-x86_64.zip) |
-| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.2/rustycache-freebsd-amd64.tar.gz) |
-| Android (ARM64) | [`rustycache-0.2.2-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.2/rustycache-0.2.2-android-arm64.apk) |
+| Linux (Debian-like) | [`rustycache_0.2.3_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.3/rustycache_0.2.3_amd64.deb) |
+| Linux (any distro) | [`rustycache-v0.2.3-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.3/rustycache-v0.2.3-x86_64.AppImage) · [`rustycache-0.2.3-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.3/rustycache-0.2.3-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v0.2.3.exe`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.3/rustycache-setup-v0.2.3.exe) |
+| Windows (portable) | [`rustycache-v0.2.3-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.3/rustycache-v0.2.3-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.3/rustycache-freebsd-amd64.tar.gz) |
+| Android (ARM64) | [`rustycache-0.2.3-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v0.2.3/rustycache-0.2.3-android-arm64.apk) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
 [Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with

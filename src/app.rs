@@ -251,6 +251,9 @@ pub struct App {
     update_rx: Option<Receiver<UpdateResult>>,
     /// Summary of the last operation.
     summary: String,
+    /// Android 11+: true while other apps' caches are hidden behind the
+    /// "All files access" permission (always false on other platforms).
+    shared_blocked: bool,
 }
 
 impl App {
@@ -284,6 +287,7 @@ impl App {
             update: UpdateState::Checking,
             update_rx: None,
             summary: TEXTS.initial.to_string(),
+            shared_blocked: targets::shared_storage_blocked(),
         };
 
         // Auto-scan as soon as the app opens.
@@ -420,6 +424,33 @@ impl App {
         self.scan_rx = Some(scanner::spawn_scan(paths));
     }
 
+    /// Rebuilds the target list (e.g. after Android's "All files access" was
+    /// granted), keeping the previous selection flags, then rescans.
+    fn refresh_targets(&mut self) {
+        let old = std::mem::take(&mut self.states);
+        self.states = targets::collect_targets()
+            .into_iter()
+            .map(|target| {
+                let selected = old
+                    .iter()
+                    .find(|s| s.target.path == target.path)
+                    .map(|s| s.selected)
+                    .unwrap_or_else(|| target.selected_by_default());
+                TargetState {
+                    selected,
+                    status: ScanStatus::Pending,
+                    target,
+                }
+            })
+            .collect();
+        if let Some(active) = self.filter {
+            if !self.states.iter().any(|s| s.target.kind == active) {
+                self.filter = None;
+            }
+        }
+        self.start_scan();
+    }
+
     /// Polls the channel; puts it back when empty, closes it when done.
     fn poll_scan(&mut self) {
         let Some(rx) = self.scan_rx.take() else {
@@ -544,6 +575,17 @@ impl App {
         self.poll_scan();
         self.poll_job();
         self.poll_update();
+
+        // Android: once "All files access" is granted, pick up the newly
+        // visible targets and rescan without needing a manual refresh.
+        if self.shared_blocked {
+            if targets::shared_storage_blocked() {
+                ui.ctx().request_repaint_after(Duration::from_millis(800));
+            } else {
+                self.shared_blocked = false;
+                self.refresh_targets();
+            }
+        }
 
         // Keep the UI alive while scanning, cleaning or updating.
         let updating = matches!(self.update, UpdateState::Checking | UpdateState::Installing);
@@ -671,7 +713,7 @@ impl App {
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v0.2.2 · beta", ACCENT_BG, ACCENT);
+            pill(ui, "v0.2.3 · beta", ACCENT_BG, ACCENT);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -851,8 +893,52 @@ impl App {
             });
     }
 
+    /// Android 11+ hides other apps' caches until "All files access" is
+    /// granted; this banner explains that and opens the settings screen.
+    fn ui_access_banner(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::new()
+            .fill(WARN_BG)
+            .stroke(Stroke::new(1.0, WARN))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(
+                    egui::RichText::new("Other apps' caches are hidden by Android")
+                        .strong()
+                        .color(WARN),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "Android blocks access to other apps' cache folders until you allow \"All files access\" for RustyCache. The list refreshes automatically once it is granted.",
+                    )
+                    .small()
+                    .color(TEXT),
+                );
+                ui.add_space(6.0);
+                let btn = egui::Button::new(egui::RichText::new("Allow access").strong().color(BG))
+                    .fill(WARN)
+                    .corner_radius(CornerRadius::same(8));
+                if ui.add(btn).clicked() {
+                    self.summary = if targets::open_shared_storage_settings() {
+                        String::from(
+                            "Grant \"All files access\" in Settings, then come back — the list refreshes automatically.",
+                        )
+                    } else {
+                        String::from(
+                            "Could not open Settings. Open Settings → Apps → RustyCache → Permissions manually.",
+                        )
+                    };
+                }
+            });
+    }
+
     /// Middle section: toolbar + grouped target cards.
     fn ui_list(&mut self, ui: &mut egui::Ui, compact: bool) {
+        if self.shared_blocked {
+            self.ui_access_banner(ui);
+            ui.add_space(6.0);
+        }
         if compact {
             // Sidebar is hidden on narrow screens: category chips and the
             // selection actions move to the top of the list instead.

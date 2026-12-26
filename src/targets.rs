@@ -113,7 +113,7 @@ mod android {
     use super::*;
 
     /// Paket adı (`com.theggsrepo.rustycache`), `/proc/self/cmdline`'dan.
-    fn package_name() -> Option<String> {
+    pub(super) fn package_name() -> Option<String> {
         let raw = std::fs::read("/proc/self/cmdline").ok()?;
         let first = raw.split(|&b| b == 0).next()?;
         let name = String::from_utf8(first.to_vec()).ok()?;
@@ -136,10 +136,36 @@ mod android {
         None
     }
 
+    /// Paylaşılan depolama kökü. `EXTERNAL_STORAGE` her cihazda ayarlı
+    /// olmayabilir; yaygın konumlar sırayla denenir.
     fn external_storage() -> PathBuf {
-        std::env::var_os("EXTERNAL_STORAGE")
-            .map(PathBuf::from)
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(v) = std::env::var_os("EXTERNAL_STORAGE") {
+            candidates.push(PathBuf::from(v));
+        }
+        candidates.push(PathBuf::from("/storage/emulated/0"));
+        candidates.push(PathBuf::from("/storage/self/primary"));
+        candidates.push(PathBuf::from("/sdcard"));
+        candidates
+            .iter()
+            .find(|p| p.join("Android").is_dir())
+            .cloned()
             .unwrap_or_else(|| PathBuf::from("/storage/emulated/0"))
+    }
+
+    /// Android'in kapsamlı depolama kısıtı şu anda `/sdcard/Android/data`'yı
+    /// gizliyor mu? (Android 11+, "Tüm dosyalara erişim" izni verilmemişse.)
+    pub(super) fn shared_storage_blocked() -> bool {
+        if crate::android::all_files_access_granted() == Some(true) {
+            return false;
+        }
+        // Probe: without the grant, listing Android/data fails with EACCES.
+        // On Android 9 and older it succeeds without any permission.
+        let root = external_storage().join("Android/data");
+        match std::fs::read_dir(&root) {
+            Ok(_) => false,
+            Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied,
+        }
     }
 
     /// Uygulamanın kendi iç önbelleği (`.../cache`).
@@ -190,6 +216,45 @@ mod android {
             .collect();
         targets.sort_by(|a, b| a.path.cmp(&b.path));
         targets
+    }
+}
+
+/// Android: paket adı (`/proc/self/cmdline`'dan). Diğer platformlarda `None`.
+pub fn android_package() -> Option<String> {
+    #[cfg(target_os = "android")]
+    {
+        android::package_name()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
+
+/// Android 11+ "Tüm dosyalara erişim" izni verilmeden diğer uygulamaların
+/// önbelleklerinin gizlenip gizlenmediği. Diğer platformlarda her zaman `false`.
+pub fn shared_storage_blocked() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        android::shared_storage_blocked()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        false
+    }
+}
+
+/// Android'de "Tüm dosyalara erişim" ayar ekranını açar (uygulama ayrıntıları
+/// ekranına geri düşer). Bir ayar ekranı açıldıysa `true`. Diğer platformlarda
+/// her zaman `false`.
+pub fn open_shared_storage_settings() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::open_all_files_access_settings()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        false
     }
 }
 

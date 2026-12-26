@@ -8,6 +8,7 @@ mod app;
 mod cleaner;
 mod scanner;
 mod targets;
+mod updater;
 
 use eframe::egui;
 

@@ -106,6 +106,21 @@ Every push to `main` runs [CI](.github/workflows/ci.yml) — `cargo check --all-
 - **Modern dark UI** — Catppuccin-inspired palette, animated hover/selection highlights, an animated dry-run switch, size bars that grow in when a scan lands, a pulsing status dot and colored status pills.
 - **Sort by size or name** — largest caches first (default), unscanned targets sink to the bottom.
 - **In-app installation guide** — the **Help** button in the top bar shows how to install RustyCache on every OS.
+- **Auto-updates** — the AppImage and Windows installer builds check GitHub Releases on launch; when a newer version exists an **Update to vX** button appears — one click downloads and installs it, no manual download.
+
+## Auto-updates
+
+How updating works without touching a download page:
+
+| Build | What happens |
+|---|---|
+| **AppImage** (Linux) | On launch the app asks GitHub for the latest release. If a newer one exists, an **Update to vX** button appears in the header. Clicking it downloads the new AppImage, atomically replaces the running one and relaunches the app. |
+| **Windows installer** (`.exe`) | Same check; clicking **Update to vX** downloads the new `rustycache-setup-*.exe`, launches it, and exits so the installer can replace the binary. |
+| `.deb` / `.tar.gz` / FreeBSD | No self-replacement (they are managed by your package manager or manual install) — the check is skipped, update normally or rebuild from source. |
+
+The check is a single read-only request to `api.github.com` at startup and can fail silently (offline
+is fine — the app just works). Builds from a source checkout and the portable `.zip` do not
+self-update.
 
 ## How it works
 

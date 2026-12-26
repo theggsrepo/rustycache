@@ -26,6 +26,7 @@ use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Rect, Sen
 use crate::cleaner::{self, CleanError, CleanOptions, CleanResult, DeleteMode};
 use crate::scanner::{self, ScanEvent, ScanResult};
 use crate::targets::{self, Target, TargetKind};
+use crate::updater::{self, InstallOutcome, UpdateInfo};
 
 // ----------------------------------------------------------------------
 // Palette (dark, Catppuccin-inspired)
@@ -205,6 +206,26 @@ enum JobResult {
     Pacman(Result<std::process::ExitStatus, cleaner::PacmanCleanError>),
 }
 
+/// State of the self-updater.
+enum UpdateState {
+    /// Checking GitHub releases in the background.
+    Checking,
+    /// No update available (or nothing to check against).
+    Idle,
+    /// A newer release exists and can be installed with one click.
+    Available(UpdateInfo),
+    /// Downloading and installing the update.
+    Installing,
+    /// The last attempt failed (message for the tooltip).
+    Failed(String),
+}
+
+/// Result sent from the updater threads.
+enum UpdateResult {
+    Checked(Result<Option<UpdateInfo>, String>),
+    Installed(Result<InstallOutcome, String>),
+}
+
 /// The application.
 pub struct App {
     states: Vec<TargetState>,
@@ -224,6 +245,10 @@ pub struct App {
     sort_by_size: bool,
     /// Sidebar filter: `None` shows all groups, `Some(kind)` shows one.
     filter: Option<TargetKind>,
+    /// Self-updater state.
+    update: UpdateState,
+    /// Channel of the updater background threads.
+    update_rx: Option<Receiver<UpdateResult>>,
     /// Summary of the last operation.
     summary: String,
 }
@@ -251,13 +276,75 @@ impl App {
             help_open: false,
             sort_by_size: true,
             filter: None,
+            update: UpdateState::Checking,
+            update_rx: None,
             summary: TEXTS.initial.to_string(),
         };
 
         // Auto-scan as soon as the app opens.
         app.start_scan();
 
+        // Check GitHub Releases for a newer version in the background.
+        app.start_update_check();
+
         app
+    }
+
+    /// Checks GitHub Releases for a newer build in a background thread.
+    fn start_update_check(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let res = updater::check_for_update();
+            let _ = tx.send(UpdateResult::Checked(res));
+        });
+        self.update_rx = Some(rx);
+        self.update = UpdateState::Checking;
+    }
+
+    /// Downloads and installs the available update in a background thread.
+    fn start_update_install(&mut self, info: UpdateInfo) {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let res = updater::install_update(&info);
+            let _ = tx.send(UpdateResult::Installed(res));
+        });
+        self.update_rx = Some(rx);
+        self.update = UpdateState::Installing;
+    }
+
+    fn poll_update(&mut self) {
+        let Some(rx) = self.update_rx.take() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(UpdateResult::Checked(Ok(Some(info)))) => {
+                self.update = UpdateState::Available(info);
+            }
+            Ok(UpdateResult::Checked(_)) => {
+                self.update = UpdateState::Idle;
+            }
+            Ok(UpdateResult::Installed(Ok(outcome))) => {
+                match outcome {
+                    InstallOutcome::Replaced => {
+                        // Relaunch the freshly replaced AppImage and exit.
+                        if let Some(appimage) = std::env::var_os("APPIMAGE") {
+                            let _ = std::process::Command::new(appimage).spawn();
+                        }
+                    }
+                    InstallOutcome::LaunchedInstaller => {
+                        // The Windows installer takes over; close so it can
+                        // replace the running binary.
+                    }
+                }
+                std::process::exit(0);
+            }
+            Ok(UpdateResult::Installed(Err(e))) => {
+                self.summary = format!("Update failed: {e}");
+                self.update = UpdateState::Failed(e);
+            }
+            Err(TryRecvError::Empty) => self.update_rx = Some(rx),
+            Err(TryRecvError::Disconnected) => self.update = UpdateState::Idle,
+        }
     }
 
     fn busy(&self) -> bool {
@@ -445,9 +532,11 @@ impl App {
     fn draw(&mut self, ui: &mut egui::Ui) {
         self.poll_scan();
         self.poll_job();
+        self.poll_update();
 
-        // Keep the UI alive while scanning or cleaning.
-        if self.scanning() || self.busy() {
+        // Keep the UI alive while scanning, cleaning or updating.
+        let updating = matches!(self.update, UpdateState::Checking | UpdateState::Installing);
+        if self.scanning() || self.busy() || updating {
             ui.ctx().request_repaint_after(Duration::from_millis(120));
         }
 
@@ -501,12 +590,7 @@ impl App {
 
         // Category navigation.
         let total = self.states.len();
-        if sidebar_item(
-            ui,
-            TEXTS.all_caches,
-            total,
-            self.filter.is_none(),
-        ) {
+        if sidebar_item(ui, TEXTS.all_caches, total, self.filter.is_none()) {
             self.filter = None;
         }
         for (kind, label) in [
@@ -592,6 +676,60 @@ impl App {
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Self-update: an "Update to vX" button when a newer release
+                // exists, a spinner while checking/installing, or a small
+                // retry pill after a failure.
+                match &self.update {
+                    UpdateState::Available(info) => {
+                        let info_clone = info.clone();
+                        let btn = egui::Button::new(
+                            egui::RichText::new(format!("Update to v{}", info.version))
+                                .strong()
+                                .color(BG),
+                        )
+                        .fill(OK)
+                        .corner_radius(CornerRadius::same(9));
+                        if ui
+                            .add(btn)
+                            .on_hover_text(
+                                "Download the new release and install it automatically — no manual download needed",
+                            )
+                            .clicked()
+                        {
+                            self.start_update_install(info_clone);
+                        }
+                    }
+                    UpdateState::Checking => {
+                        ui.spinner();
+                        ui.label(
+                            egui::RichText::new("Checking for updates…")
+                                .small()
+                                .color(MUTED),
+                        );
+                    }
+                    UpdateState::Installing => {
+                        ui.spinner();
+                        ui.label(
+                            egui::RichText::new("Downloading update…")
+                                .small()
+                                .color(ACCENT),
+                        );
+                    }
+                    UpdateState::Failed(msg) => {
+                        let msg = msg.clone();
+                        if ui
+                            .add(egui::Button::new(
+                                egui::RichText::new("Retry update").small().color(DANGER),
+                            ))
+                            .on_hover_text(msg)
+                            .clicked()
+                        {
+                            self.start_update_check();
+                        }
+                    }
+                    UpdateState::Idle => {}
+                }
+
                 // Help / installation guide (leftmost in the right group).
                 if ui
                     .add(egui::Button::new(
@@ -896,11 +1034,7 @@ impl App {
             {
                 if max_size > 0 && *size > 0 {
                     card.add_space(4.0);
-                    size_bar(
-                        card,
-                        card_id.with("bar"),
-                        *size as f32 / max_size as f32,
-                    );
+                    size_bar(card, card_id.with("bar"), *size as f32 / max_size as f32);
                 }
             }
         }
@@ -909,10 +1043,12 @@ impl App {
 
         // Animated hover + selection highlight (drawn behind the content):
         // fill brightens, border eases toward the accent color.
-        let hover_t = ui
+        let hover_t =
+            ui.ctx()
+                .animate_bool_with_time(card_id.with("hover"), response.hovered(), 0.15);
+        let sel_t = ui
             .ctx()
-            .animate_bool_with_time(card_id.with("hover"), response.hovered(), 0.15);
-        let sel_t = ui.ctx().animate_bool_with_time(card_id.with("sel"), is_selected, 0.20);
+            .animate_bool_with_time(card_id.with("sel"), is_selected, 0.20);
         let lift = hover_t.max(sel_t * 0.55);
         prep.frame.fill = CARD.lerp_to_gamma(CARD_HOVER, lift);
         prep.frame.stroke =
@@ -976,7 +1112,9 @@ impl App {
                 // Secondary pacman button.
                 if ui
                     .add_enabled(!self.busy(), egui::Button::new(TEXTS.pacman))
-                    .on_hover_text("Runs: pkexec paccache -rk2 (keeps the last 2 versions of each package)")
+                    .on_hover_text(
+                        "Runs: pkexec paccache -rk2 (keeps the last 2 versions of each package)",
+                    )
                     .clicked()
                 {
                     self.start_pacman();
@@ -1012,7 +1150,8 @@ impl App {
                     };
                     let (slot, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                     let radius = if working { 3.0 + 2.5 * pulse } else { 4.0 };
-                    let dot = egui::Rect::from_center_size(slot.center(), Vec2::splat(radius * 2.0));
+                    let dot =
+                        egui::Rect::from_center_size(slot.center(), Vec2::splat(radius * 2.0));
                     // Soft glow behind the dot while working.
                     if working {
                         let glow = egui::Rect::from_center_size(
@@ -1021,18 +1160,14 @@ impl App {
                         );
                         ui.painter().rect_filled(
                             glow,
-                            CornerRadius::same(((radius + 4.0)) as u8),
+                            CornerRadius::same((radius + 4.0) as u8),
                             base.gamma_multiply(0.25 * (1.0 - pulse * 0.5)),
                         );
                     }
                     ui.painter().rect_filled(
                         dot,
                         CornerRadius::same(radius as u8),
-                        base.gamma_multiply(if working {
-                            0.65 + 0.35 * pulse
-                        } else {
-                            1.0
-                        }),
+                        base.gamma_multiply(if working { 0.65 + 0.35 * pulse } else { 1.0 }),
                     );
                     ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
                 });
@@ -1306,8 +1441,7 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) -> egui::Respon
     let size = galley.size() + pad * 2.0;
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
-    ui.painter()
-        .galley(rect.min + pad, galley, fg);
+    ui.painter().galley(rect.min + pad, galley, fg);
     response
 }
 
@@ -1348,19 +1482,15 @@ fn sidebar_item(ui: &mut egui::Ui, label: &str, count: usize, selected: bool) ->
     };
     ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
     let color = if selected { ACCENT } else { TEXT };
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        egui::FontId::proportional(15.0),
-        color,
-    );
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), egui::FontId::proportional(15.0), color);
     let y = rect.center().y - galley.size().y / 2.0;
     ui.painter()
         .galley(egui::pos2(rect.min.x + 10.0, y), galley, color);
-    let count_g = ui.painter().layout_no_wrap(
-        count.to_string(),
-        egui::FontId::proportional(12.0),
-        MUTED,
-    );
+    let count_g =
+        ui.painter()
+            .layout_no_wrap(count.to_string(), egui::FontId::proportional(12.0), MUTED);
     let cy = rect.center().y - count_g.size().y / 2.0;
     ui.painter().galley(
         egui::pos2(rect.max.x - 10.0 - count_g.size().x, cy),

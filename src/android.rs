@@ -8,7 +8,8 @@
 use std::sync::OnceLock;
 
 use eframe::NativeOptions;
-use jni::objects::JObject;
+use jni::objects::{JObject, JString};
+use jni::strings::JNIString;
 use jni::{JValue, JavaVM, jni_sig, jni_str};
 use winit::platform::android::activity::AndroidApp;
 
@@ -116,4 +117,124 @@ pub fn open_all_files_access_settings() -> bool {
         }
     }
     false
+}
+
+// ---------------------------------------------------------------------------
+// Shizuku bridge: Java class `com.theggsrepo.rustycache.ShizukuBridge`
+// (packaging/android/java) wraps the Shizuku API; it is called from here.
+// ---------------------------------------------------------------------------
+
+/// Calls a static, zero-argument `int`-returning bridge method.
+fn bridge_int(method: &str) -> Option<i32> {
+    let vm = vm()?;
+    let name = JNIString::new(method);
+    vm.attach_current_thread(|env| -> jni::errors::Result<i32> {
+        match env.call_static_method(
+            jni_str!("com/theggsrepo/rustycache/ShizukuBridge"),
+            &name,
+            jni_sig!(() -> jint),
+            &[],
+        )? {
+            jni::JValueOwned::Int(v) => Ok(v),
+            _ => Ok(0),
+        }
+    })
+    .ok()
+}
+
+/// Calls a static bridge method taking the Activity and returning `void`.
+fn bridge_void_activity(method: &str) {
+    let Some(app) = APP.get() else { return };
+    let Some(vm) = vm() else { return };
+    let name = JNIString::new(method);
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        // SAFETY: global JNI reference owned by android-activity.
+        let activity =
+            unsafe { JObject::from_raw(env, app.activity_as_ptr() as jni::sys::jobject) };
+        env.call_static_method(
+            jni_str!("com/theggsrepo/rustycache/ShizukuBridge"),
+            &name,
+            jni_sig!((activity: android.app.Activity) -> void),
+            &[JValue::Object(&activity)],
+        )?;
+        Ok(())
+    });
+}
+
+/// Calls a static bridge method taking the Activity and returning `int`.
+fn bridge_int_activity(method: &str) -> i32 {
+    let Some(app) = APP.get() else { return 0 };
+    let Some(vm) = vm() else { return 0 };
+    let name = JNIString::new(method);
+    vm.attach_current_thread(|env| -> jni::errors::Result<i32> {
+        let activity =
+            unsafe { JObject::from_raw(env, app.activity_as_ptr() as jni::sys::jobject) };
+        match env.call_static_method(
+            jni_str!("com/theggsrepo/rustycache/ShizukuBridge"),
+            &name,
+            jni_sig!((activity: android.app.Activity) -> jint),
+            &[JValue::Object(&activity)],
+        )? {
+            jni::JValueOwned::Int(v) => Ok(v),
+            _ => Ok(0),
+        }
+    })
+    .unwrap_or(0)
+}
+
+/// True when the Shizuku service is running and reachable.
+pub fn shizuku_ping() -> bool {
+    bridge_int("ping").unwrap_or(0) > 0
+}
+
+/// True when RustyCache is authorized in Shizuku.
+pub fn shizuku_permission() -> bool {
+    bridge_int("permission").unwrap_or(0) > 0
+}
+
+/// True once the Shizuku helper (user) service is connected.
+pub fn shizuku_ready() -> bool {
+    bridge_int("ready").unwrap_or(0) > 0
+}
+
+/// Asks Shizuku to show its authorization dialog for RustyCache.
+pub fn shizuku_request_permission() {
+    bridge_void_activity("requestPermission");
+}
+
+/// Binds the Shizuku helper service (safe to call repeatedly).
+pub fn shizuku_bind() {
+    bridge_void_activity("bind");
+}
+
+/// Opens the Shizuku app; returns true if it was launched.
+pub fn shizuku_open_app() -> bool {
+    bridge_int_activity("openShizuku") > 0
+}
+
+/// Runs a shell command through Shizuku's helper service. Returns the Java
+/// result string ("EXIT:<code>\n<output>") or `None` if not connected.
+pub fn shizuku_run_command(cmd: &str) -> Option<String> {
+    let vm = vm()?;
+    vm.attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+        let cmd_j = env.new_string(cmd)?;
+        let res = env.call_static_method(
+            jni_str!("com/theggsrepo/rustycache/ShizukuBridge"),
+            jni_str!("runCommand"),
+            jni_sig!((command: JString) -> JString),
+            &[JValue::Object(&cmd_j)],
+        )?;
+        match res {
+            jni::JValueOwned::Object(o) => {
+                if o.as_raw().is_null() {
+                    return Ok(None);
+                }
+                let s = env.as_cast::<JString>(&o)?;
+                Ok(Some(s.to_string()))
+            }
+            _ => Ok(None),
+        }
+    })
+    .ok()
+    .flatten()
 }

@@ -17,6 +17,7 @@
 //! channels with `try_recv` every frame and never freezes.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::Duration;
@@ -25,8 +26,36 @@ use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Rect, Sen
 
 use crate::cleaner::{self, CleanError, CleanOptions, CleanResult, DeleteMode};
 use crate::scanner::{self, ScanEvent, ScanResult};
+use crate::shizuku;
 use crate::targets::{self, Target, TargetKind};
 use crate::updater::{self, InstallOutcome, UpdateInfo};
+
+// ----------------------------------------------------------------------
+// Bundled assets
+// ----------------------------------------------------------------------
+
+/// 64x64 RGBA pixels of the app logo (`packaging/icon.png`), generated with
+/// ImageMagick: `magick packaging/icon.png -resize 64x64 -depth 8 rgba:assets/icon64.rgba`.
+const LOGO_RGBA: &[u8] = include_bytes!("../assets/icon64.rgba");
+/// Side length of the logo texture above.
+const LOGO_SIZE: u32 = 64;
+
+/// Inter (SIL OFL) — bundled so every platform gets the same modern font.
+const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const FONT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
+const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");
+/// Name of the custom bold font family (used for headings and the wordmark).
+const FAMILY_BOLD: &str = "bold";
+
+/// Font family of headings / wordmark (Inter Bold).
+fn bold_family() -> egui::FontFamily {
+    egui::FontFamily::Name(Arc::from(FAMILY_BOLD))
+}
+
+/// Bold proportional text in the bundled heading font.
+fn bold_text(text: impl Into<String>, size: f32) -> egui::RichText {
+    egui::RichText::new(text).font(egui::FontId::new(size, bold_family()))
+}
 
 // ----------------------------------------------------------------------
 // Palette (dark, Catppuccin-inspired)
@@ -226,6 +255,21 @@ enum UpdateResult {
     Installed(Result<InstallOutcome, String>),
 }
 
+/// Connection state of the Shizuku integration (Android only).
+#[derive(Clone, PartialEq)]
+enum ShizukuState {
+    /// Shizuku service not running (or not installed).
+    NotRunning,
+    /// Shizuku is running but RustyCache is not authorized yet.
+    NeedPermission,
+    /// Authorized; waiting for the helper service to connect.
+    Connecting,
+    /// Helper service connected and the access command applied.
+    Connected,
+    /// Something went wrong (message shown in the bar).
+    Failed(String),
+}
+
 /// The application.
 pub struct App {
     states: Vec<TargetState>,
@@ -254,11 +298,29 @@ pub struct App {
     /// Android 11+: true while other apps' caches are hidden behind the
     /// "All files access" permission (always false on other platforms).
     shared_blocked: bool,
+    /// App logo texture (shown in the sidebar / app bar).
+    logo: egui::TextureHandle,
+    /// Mobile navigation drawer open? (compact layout only)
+    drawer_open: bool,
+    /// Desktop sidebar visible? (toggleable with the ☰ button)
+    sidebar_open: bool,
+    /// Shizuku connection state (Android only).
+    shizuku: ShizukuState,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        install_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx);
+
+        let logo = cc.egui_ctx.load_texture(
+            "rustycache-logo",
+            egui::ColorImage::from_rgba_unmultiplied(
+                [LOGO_SIZE as usize, LOGO_SIZE as usize],
+                LOGO_RGBA,
+            ),
+            egui::TextureOptions::LINEAR,
+        );
 
         let states = targets::collect_targets()
             .into_iter()
@@ -288,6 +350,10 @@ impl App {
             update_rx: None,
             summary: TEXTS.initial.to_string(),
             shared_blocked: targets::shared_storage_blocked(),
+            logo,
+            drawer_open: false,
+            sidebar_open: true,
+            shizuku: ShizukuState::NotRunning,
         };
 
         // Auto-scan as soon as the app opens.
@@ -575,6 +641,7 @@ impl App {
         self.poll_scan();
         self.poll_job();
         self.poll_update();
+        self.poll_shizuku();
 
         // Android: once "All files access" is granted, pick up the newly
         // visible targets and rescan without needing a manual refresh.
@@ -592,18 +659,21 @@ impl App {
         if self.scanning() || self.busy() || updating {
             ui.ctx().request_repaint_after(Duration::from_millis(120));
         }
+        if self.shizuku == ShizukuState::Connecting {
+            ui.ctx().request_repaint_after(Duration::from_millis(200));
+        }
 
-        // Narrow viewports (phones / Android): the sidebar is replaced by
-        // compact chips and stacked controls so the list keeps the width.
+        // Narrow viewports (phones / Android): app bar + navigation drawer
+        // instead of the sidebar.
         let compact = ui.ctx().content_rect().width() < 700.0;
 
-        // Sidebar sits on the far left (download-manager style navigation).
-        if !compact {
+        // Desktop sidebar (hideable with the ☰ button in the header).
+        if !compact && self.sidebar_open {
             egui::Panel::left("sidebar")
                 .resizable(false)
-                .exact_size(220.0)
+                .exact_size(232.0)
                 .show(ui, |ui| {
-                    self.ui_sidebar(ui);
+                    self.ui_sidebar(ui, false);
                 });
         }
 
@@ -625,22 +695,121 @@ impl App {
                 self.ui_list(ui, compact);
             });
 
+        // Mobile navigation drawer (slides over the content).
+        if compact && self.drawer_open {
+            self.ui_drawer(ui.ctx());
+        }
+
         self.ui_confirm(ui.ctx());
         self.ui_help(ui.ctx());
     }
 
-    /// Left sidebar: wordmark, category navigation with counts, selection
-    /// actions and the version footer.
-    fn ui_sidebar(&mut self, ui: &mut egui::Ui) {
+    /// Polls Shizuku on Android: running -> authorized -> helper service
+    /// connected -> apply the "All files access" grant via shell.
+    fn poll_shizuku(&mut self) {
+        if !shizuku::supported() {
+            return;
+        }
+        match &self.shizuku {
+            ShizukuState::NotRunning => {
+                if shizuku::ping() {
+                    if shizuku::has_permission() {
+                        shizuku::bind_service();
+                        self.shizuku = ShizukuState::Connecting;
+                    } else {
+                        self.shizuku = ShizukuState::NeedPermission;
+                    }
+                }
+            }
+            ShizukuState::NeedPermission => {
+                if !shizuku::ping() {
+                    self.shizuku = ShizukuState::NotRunning;
+                } else if shizuku::has_permission() {
+                    shizuku::bind_service();
+                    self.shizuku = ShizukuState::Connecting;
+                }
+            }
+            ShizukuState::Connecting => {
+                if !shizuku::ping() {
+                    self.shizuku = ShizukuState::NotRunning;
+                } else if shizuku::service_ready() {
+                    match shizuku::run_command(shizuku::GRANT_COMMAND) {
+                        Ok(_) => {
+                            self.shizuku = ShizukuState::Connected;
+                            self.shared_blocked = targets::shared_storage_blocked();
+                            if !self.shared_blocked {
+                                self.refresh_targets();
+                            }
+                            self.summary = String::from(
+                                "Connected to Shizuku — other apps' caches are now visible.",
+                            );
+                        }
+                        Err(e) => self.shizuku = ShizukuState::Failed(e),
+                    }
+                }
+            }
+            ShizukuState::Connected | ShizukuState::Failed(_) => {
+                if !shizuku::ping() {
+                    self.shizuku = ShizukuState::NotRunning;
+                }
+            }
+        }
+    }
+
+    /// Mobile navigation drawer: dimmed backdrop + sliding sidebar panel.
+    fn ui_drawer(&mut self, ctx: &egui::Context) {
+        let screen = ctx.content_rect();
+        let backdrop = egui::Area::new(egui::Id::unique("drawer_backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                ui.painter()
+                    .rect_filled(rect, 0.0, Color32::from_black_alpha(150));
+                resp
+            });
+        if backdrop.inner.clicked() {
+            self.drawer_open = false;
+        }
+
+        let width = (screen.width() * 0.78).clamp(248.0, 320.0);
+        egui::Area::new(egui::Id::unique("drawer_panel"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .inner_margin(egui::Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 28.0);
+                        ui.set_min_height(screen.height() - 20.0);
+                        self.ui_sidebar(ui, true);
+                    });
+            });
+    }
+
+    /// Left sidebar: logo + wordmark, category navigation with counts,
+    /// selection actions and the version footer. In the mobile drawer
+    /// (`close_on_pick`) picking a category closes the drawer.
+    fn ui_sidebar(&mut self, ui: &mut egui::Ui, close_on_pick: bool) {
+        let logo_id = self.logo.id();
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Rusty").strong().size(22.0).color(TEXT));
-            ui.label(
-                egui::RichText::new("Cache")
-                    .strong()
-                    .size(22.0)
-                    .color(ACCENT),
-            );
+            let _ = ui.add(egui::Image::new((logo_id, Vec2::splat(32.0))));
+            ui.add_space(2.0);
+            ui.label(bold_text("Rusty", 22.0).color(TEXT));
+            ui.label(bold_text("Cache", 22.0).color(ACCENT));
+            if close_on_pick {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(egui::Button::new(egui::RichText::new("✕").color(TEXT)).frame(false))
+                        .clicked()
+                    {
+                        self.drawer_open = false;
+                    }
+                });
+            }
         });
         ui.label(egui::RichText::new(TEXTS.sidebar_hint).small().color(MUTED));
         ui.add_space(6.0);
@@ -651,6 +820,9 @@ impl App {
         let total = self.states.len();
         if sidebar_item(ui, TEXTS.all_caches, total, self.filter.is_none()) {
             self.filter = None;
+            if close_on_pick {
+                self.drawer_open = false;
+            }
         }
         for kind in [
             TargetKind::DefaultSelected,
@@ -665,6 +837,9 @@ impl App {
                 self.filter == Some(kind),
             ) {
                 self.filter = Some(kind);
+                if close_on_pick {
+                    self.drawer_open = false;
+                }
             }
         }
 
@@ -713,7 +888,7 @@ impl App {
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v0.2.3 · beta", ACCENT_BG, ACCENT);
+            pill(ui, "v0.2.4 · beta", ACCENT_BG, ACCENT);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -733,16 +908,23 @@ impl App {
         let title = group_title(self.filter);
 
         if compact {
-            // Narrow header: title + Scan on one row, selected total below.
+            // Mobile app bar: ☰ menu, logo, section title, Scan.
             ui.horizontal(|ui| {
-                ui.heading(egui::RichText::new(title).strong().color(TEXT));
+                if hamburger_button(ui, 36.0).clicked() {
+                    self.drawer_open = !self.drawer_open;
+                }
+                ui.add_space(2.0);
+                let logo_id = self.logo.id();
+                let _ = ui.add(egui::Image::new((logo_id, Vec2::splat(26.0))));
+                ui.add_space(2.0);
+                ui.label(bold_text(title, 20.0).color(TEXT));
+
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let can_scan = !self.scanning() && !self.busy();
-                    let scan_btn =
-                        egui::Button::new(egui::RichText::new(TEXTS.scan).strong().color(BG))
-                            .fill(ACCENT)
-                            .min_size(Vec2::new(88.0, 32.0))
-                            .corner_radius(CornerRadius::same(9));
+                    let scan_btn = egui::Button::new(bold_text(TEXTS.scan, 14.0).color(BG))
+                        .fill(ACCENT)
+                        .min_size(Vec2::new(74.0, 34.0))
+                        .corner_radius(CornerRadius::same(9));
                     if ui.add_enabled(can_scan, scan_btn).clicked() {
                         self.start_scan();
                     }
@@ -759,8 +941,12 @@ impl App {
         }
 
         ui.horizontal(|ui| {
+            // Desktop: toggle the sidebar visibility.
+            if hamburger_button(ui, 30.0).clicked() {
+                self.sidebar_open = !self.sidebar_open;
+            }
             ui.vertical(|ui| {
-                ui.heading(egui::RichText::new(title).strong().color(TEXT));
+                ui.heading(bold_text(title, 26.0).color(TEXT));
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -893,6 +1079,99 @@ impl App {
             });
     }
 
+    /// "Connect to Shizuku" bar (Android): walk the user through starting
+    /// Shizuku, authorizing RustyCache and applying the access grant.
+    fn ui_shizuku_bar(&mut self, ui: &mut egui::Ui) {
+        let (accent, title, desc, action): (Color32, &str, String, Option<(&str, u8)>) = match &self
+            .shizuku
+        {
+            ShizukuState::NotRunning => (
+                ACCENT,
+                "Connect to Shizuku",
+                String::from(
+                    "Start Shizuku (via ADB or root), then return — RustyCache connects automatically and unlocks other apps' caches without the All files access toggle.",
+                ),
+                Some(("Open Shizuku", 0)),
+            ),
+            ShizukuState::NeedPermission => (
+                ACCENT,
+                "Connect to Shizuku",
+                String::from(
+                    "Shizuku is running. Tap Authorize and allow RustyCache in the dialog Shizuku shows.",
+                ),
+                Some(("Authorize", 1)),
+            ),
+            ShizukuState::Connecting => (
+                ACCENT,
+                "Connecting to Shizuku…",
+                String::from("Starting the helper service…"),
+                None,
+            ),
+            ShizukuState::Connected => (
+                OK,
+                "Connected to Shizuku",
+                String::from("Other apps' caches are unlocked."),
+                None,
+            ),
+            ShizukuState::Failed(e) => (
+                DANGER,
+                "Shizuku connection failed",
+                e.clone(),
+                Some(("Retry", 2)),
+            ),
+        };
+        let bg = if self.shizuku == ShizukuState::Connected {
+            OK_BG
+        } else {
+            CARD
+        };
+        egui::Frame::new()
+            .fill(bg)
+            .stroke(Stroke::new(1.0, accent))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    if self.shizuku == ShizukuState::Connecting {
+                        ui.spinner();
+                    } else {
+                        let (slot, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                        ui.painter().circle_filled(slot.center(), 4.5, accent);
+                    }
+                    ui.label(bold_text(title, 15.0).color(accent));
+                });
+                ui.label(egui::RichText::new(desc).small().color(TEXT));
+                if let Some((label, which)) = action {
+                    ui.add_space(6.0);
+                    let btn = egui::Button::new(bold_text(label, 14.0).color(BG))
+                        .fill(accent)
+                        .corner_radius(CornerRadius::same(8));
+                    if ui.add(btn).clicked() {
+                        match which {
+                            0 => {
+                                if shizuku::open_app() {
+                                    self.summary = String::from(
+                                        "Start Shizuku, then return — RustyCache connects automatically.",
+                                    );
+                                } else {
+                                    self.summary = String::from(
+                                        "Shizuku is not installed. Install Shizuku and start it via ADB or root.",
+                                    );
+                                }
+                            }
+                            1 => {
+                                shizuku::request_permission();
+                                self.summary =
+                                    String::from("Allow RustyCache in the dialog Shizuku shows.");
+                            }
+                            _ => self.shizuku = ShizukuState::NotRunning,
+                        }
+                    }
+                }
+            });
+    }
+
     /// Android 11+ hides other apps' caches until "All files access" is
     /// granted; this banner explains that and opens the settings screen.
     fn ui_access_banner(&mut self, ui: &mut egui::Ui) {
@@ -935,6 +1214,12 @@ impl App {
 
     /// Middle section: toolbar + grouped target cards.
     fn ui_list(&mut self, ui: &mut egui::Ui, compact: bool) {
+        if shizuku::supported()
+            && (self.shared_blocked || !matches!(self.shizuku, ShizukuState::NotRunning))
+        {
+            self.ui_shizuku_bar(ui);
+            ui.add_space(6.0);
+        }
         if self.shared_blocked {
             self.ui_access_banner(ui);
             ui.add_space(6.0);
@@ -1468,7 +1753,16 @@ impl App {
                         CornerRadius::same(radius as u8),
                         base.gamma_multiply(if working { 0.65 + 0.35 * pulse } else { 1.0 }),
                     );
-                    ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
+                    if compact {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&self.summary).small().color(TEXT),
+                            )
+                            .wrap(),
+                        );
+                    } else {
+                        ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
+                    }
                 });
             });
         ui.add_space(2.0);
@@ -1709,21 +2003,33 @@ fn apply_theme(ctx: &egui::Context) {
 
     v.widgets.open = v.widgets.hovered;
 
-    // Refined type scale on the built-in proportional font.
+    // Type scale on the bundled Inter font (headings use Inter Bold).
     let text_styles = [
-        (egui::TextStyle::Heading, 26.0),
-        (egui::TextStyle::Body, 15.5),
-        (egui::TextStyle::Button, 15.0),
-        (egui::TextStyle::Small, 12.5),
-        (egui::TextStyle::Monospace, 13.5),
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(26.0, bold_family()),
+        ),
+        (
+            egui::TextStyle::Body,
+            egui::FontId::new(15.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Button,
+            egui::FontId::new(15.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Small,
+            egui::FontId::new(12.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Monospace,
+            egui::FontId::new(13.5, egui::FontFamily::Monospace),
+        ),
     ];
 
     ctx.style_mut_of(egui::Theme::Dark, |style| {
         style.visuals = v;
-        style.text_styles = text_styles
-            .into_iter()
-            .map(|(ts, size)| (ts, egui::FontId::new(size, egui::FontFamily::Proportional)))
-            .collect();
+        style.text_styles = text_styles.into_iter().collect();
         style.spacing.item_spacing = Vec2::new(10.0, 8.0);
         style.spacing.button_padding = Vec2::new(12.0, 6.0);
         style.spacing.window_margin = egui::Margin::same(14);
@@ -1750,6 +2056,60 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) -> egui::Respon
     ui.painter().rect_filled(rect, CornerRadius::same(7), bg);
     ui.painter().galley(rect.min + pad, galley, fg);
     response
+}
+
+/// Hamburger menu button (☰) drawn manually so it looks identical on every
+/// platform regardless of font/emoji coverage.
+fn hamburger_button(ui: &mut egui::Ui, size: f32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let bg = if response.is_pointer_button_down_on() {
+        BORDER
+    } else if response.hovered() {
+        CARD_HOVER
+    } else {
+        CARD
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(9), bg);
+    let c = rect.center();
+    let half_w = size * 0.21;
+    let stroke = Stroke::new(2.0, TEXT);
+    for i in -1..=1 {
+        let y = c.y + i as f32 * size * 0.17;
+        ui.painter().line_segment(
+            [egui::pos2(c.x - half_w, y), egui::pos2(c.x + half_w, y)],
+            stroke,
+        );
+    }
+    response
+}
+
+/// Installs the bundled Inter font: Regular as the proportional family
+/// (egui's default fonts stay as fallback for glyphs like emoji) and Bold as
+/// the custom `bold` family used by headings and the wordmark.
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "inter".to_owned(),
+        Arc::new(egui::FontData::from_static(FONT_REGULAR)),
+    );
+    fonts.font_data.insert(
+        "inter_semibold".to_owned(),
+        Arc::new(egui::FontData::from_static(FONT_SEMIBOLD)),
+    );
+    fonts.font_data.insert(
+        "inter_bold".to_owned(),
+        Arc::new(egui::FontData::from_static(FONT_BOLD)),
+    );
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "inter".to_owned());
+    fonts.families.insert(
+        bold_family(),
+        vec!["inter_bold".to_owned(), "inter".to_owned()],
+    );
+    ctx.set_fonts(fonts);
 }
 
 /// Animated on/off toggle switch (track + sliding knob). Click toggles.

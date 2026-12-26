@@ -9,6 +9,7 @@ pub mod android;
 pub mod app;
 pub mod cleaner;
 pub mod scanner;
+pub mod shizuku;
 pub mod targets;
 pub mod updater;
 

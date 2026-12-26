@@ -647,7 +647,7 @@ impl App {
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v0.1.0 · beta", ACCENT_BG, ACCENT);
+            pill(ui, "v0.2.0 · beta", ACCENT_BG, ACCENT);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -1581,7 +1581,22 @@ fn summarize_clean(results: &[(String, Result<CleanResult, CleanError>)], dry_ru
         }
     }
 
-    let mut out = lines.join("\n");
+    let mut out = String::new();
+    // Headline: how many files were deleted and how much space was freed.
+    if dry_run {
+        out.push_str(&format!(
+            "{} files would be deleted — {} storage saved.\n",
+            total_files,
+            human_bytes(total_size)
+        ));
+    } else {
+        out.push_str(&format!(
+            "{} files deleted — {} storage saved.\n",
+            total_files,
+            human_bytes(total_size)
+        ));
+    }
+    out.push_str(&lines.join("\n"));
     out.push_str(&format!(
         "\nTotal: {} • {} files",
         human_bytes(total_size),

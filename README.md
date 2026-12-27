@@ -131,7 +131,7 @@ All packages are attached to the [**v1.0.2 release**](https://github.com/theggsr
 | Windows (portable) | [`rustycache-v1.0.2-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-v1.0.2-windows-x86_64.zip) |
 | FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-freebsd-amd64.tar.gz) |
 | Android (ARM64) | [`rustycache-1.0.2-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-android-arm64.apk) |
-| macOS (beta) | [`rustycache-1.0.2-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-macos-arm64.dmg) (or `-x86_64.dmg` if the runner is Intel) |
+| macOS (beta) | [`rustycache-1.0.2-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-macos-arm64.dmg) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
 [Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with cargo + NDK r27 + aapt2/d8/apksigner; the macOS

@@ -139,7 +139,7 @@ jobs:
 
   macos:
     name: macOS (.dmg, beta)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 

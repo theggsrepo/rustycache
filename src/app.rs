@@ -58,38 +58,111 @@ fn bold_text(text: impl Into<String>, size: f32) -> egui::RichText {
 }
 
 // ----------------------------------------------------------------------
-// Palette (dark, Catppuccin-inspired)
+// Palette (Catppuccin-inspired; manual Dark / Light themes)
 // ----------------------------------------------------------------------
 
-/// Window background.
-const BG: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x2e);
-/// Top/bottom panels.
-const PANEL: Color32 = Color32::from_rgb(0x18, 0x18, 0x25);
-/// Cards.
-const CARD: Color32 = Color32::from_rgb(0x25, 0x25, 0x36);
-/// Hovered cards.
-const CARD_HOVER: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x3d);
-/// Borders / tracks.
-const BORDER: Color32 = Color32::from_rgb(0x31, 0x32, 0x44);
-/// Primary text.
-const TEXT: Color32 = Color32::from_rgb(0xcd, 0xd6, 0xf4);
-/// Secondary text.
-const MUTED: Color32 = Color32::from_rgb(0x93, 0x99, 0xb2);
-/// Accent (blue).
-const ACCENT: Color32 = Color32::from_rgb(0x89, 0xb4, 0xfa);
-/// Success (green).
-const OK: Color32 = Color32::from_rgb(0xa6, 0xe3, 0xa1);
-/// Warning (amber).
-const WARN: Color32 = Color32::from_rgb(0xf9, 0xe2, 0xaf);
-/// Danger (red).
-const DANGER: Color32 = Color32::from_rgb(0xf3, 0x8b, 0xa8);
+/// Every UI color comes from the active [`Palette`] so switching between the
+/// dark (Mocha-inspired) and light (Latte-inspired) themes repaints the whole
+/// app consistently.
+#[derive(Clone, Copy)]
+struct Palette {
+    /// True for the light theme.
+    light: bool,
+    /// Window background.
+    bg: Color32,
+    /// Top/bottom panels and sidebar.
+    panel: Color32,
+    /// Cards and inputs.
+    card: Color32,
+    /// Hovered cards.
+    card_hover: Color32,
+    /// Borders / tracks.
+    border: Color32,
+    /// Primary text.
+    text: Color32,
+    /// Secondary text.
+    muted: Color32,
+    /// Accent (blue).
+    accent: Color32,
+    /// Success (green).
+    ok: Color32,
+    /// Warning (amber).
+    warn: Color32,
+    /// Danger (red).
+    danger: Color32,
+    /// Dim warning pill background.
+    warn_bg: Color32,
+    /// Dim danger pill background.
+    danger_bg: Color32,
+    /// Dim accent pill background.
+    accent_bg: Color32,
+    /// Dim success pill background.
+    ok_bg: Color32,
+    /// Deepest background (code blocks / inset areas).
+    crust: Color32,
+    /// Text drawn on filled accent / warn / danger buttons.
+    on_accent: Color32,
+}
 
-// Dim pill backgrounds (hue-matched to the text colors above).
-const WARN_BG: Color32 = Color32::from_rgb(0x45, 0x3f, 0x2c);
-const DANGER_BG: Color32 = Color32::from_rgb(0x4a, 0x32, 0x40);
-const ACCENT_BG: Color32 = Color32::from_rgb(0x2f, 0x3b, 0x52);
-const OK_BG: Color32 = Color32::from_rgb(0x31, 0x3f, 0x38);
-const CRUST: Color32 = Color32::from_rgb(0x11, 0x11, 0x1b);
+impl Palette {
+    const DARK: Palette = Palette {
+        light: false,
+        bg: Color32::from_rgb(0x1e, 0x1e, 0x2e),
+        panel: Color32::from_rgb(0x18, 0x18, 0x25),
+        card: Color32::from_rgb(0x25, 0x25, 0x36),
+        card_hover: Color32::from_rgb(0x2a, 0x2a, 0x3d),
+        border: Color32::from_rgb(0x31, 0x32, 0x44),
+        text: Color32::from_rgb(0xcd, 0xd6, 0xf4),
+        muted: Color32::from_rgb(0x93, 0x99, 0xb2),
+        accent: Color32::from_rgb(0x89, 0xb4, 0xfa),
+        ok: Color32::from_rgb(0xa6, 0xe3, 0xa1),
+        warn: Color32::from_rgb(0xf9, 0xe2, 0xaf),
+        danger: Color32::from_rgb(0xf3, 0x8b, 0xa8),
+        warn_bg: Color32::from_rgb(0x45, 0x3f, 0x2c),
+        danger_bg: Color32::from_rgb(0x4a, 0x32, 0x40),
+        accent_bg: Color32::from_rgb(0x2f, 0x3b, 0x52),
+        ok_bg: Color32::from_rgb(0x31, 0x3f, 0x38),
+        crust: Color32::from_rgb(0x11, 0x11, 0x1b),
+        on_accent: Color32::from_rgb(0x1e, 0x1e, 0x2e),
+    };
+
+    const LIGHT: Palette = Palette {
+        light: true,
+        bg: Color32::from_rgb(0xee, 0xf1, 0xf6),
+        panel: Color32::from_rgb(0xe4, 0xe8, 0xf0),
+        card: Color32::from_rgb(0xff, 0xff, 0xff),
+        card_hover: Color32::from_rgb(0xf7, 0xf9, 0xfd),
+        border: Color32::from_rgb(0xcc, 0xd2, 0xde),
+        text: Color32::from_rgb(0x3b, 0x41, 0x59),
+        muted: Color32::from_rgb(0x6b, 0x70, 0x86),
+        accent: Color32::from_rgb(0x25, 0x63, 0xeb),
+        ok: Color32::from_rgb(0x2e, 0x9e, 0x4f),
+        warn: Color32::from_rgb(0xb4, 0x69, 0x0e),
+        danger: Color32::from_rgb(0xd2, 0x1f, 0x3c),
+        warn_bg: Color32::from_rgb(0xfd, 0xf0, 0xd5),
+        danger_bg: Color32::from_rgb(0xfd, 0xe2, 0xe7),
+        accent_bg: Color32::from_rgb(0xdb, 0xe7, 0xfe),
+        ok_bg: Color32::from_rgb(0xd8, 0xf3, 0xdf),
+        crust: Color32::from_rgb(0xdd, 0xe3, 0xee),
+        on_accent: Color32::from_rgb(0xff, 0xff, 0xff),
+    };
+}
+
+/// Active palette (set at startup from the saved setting and on theme switch).
+static ACTIVE_PALETTE: std::sync::Mutex<Palette> = std::sync::Mutex::new(Palette::DARK);
+
+/// The active palette (cheap copy).
+fn p() -> Palette {
+    ACTIVE_PALETTE.lock().map(|g| *g).unwrap_or(Palette::DARK)
+}
+
+/// Switches the active palette and re-applies the egui visuals.
+fn set_palette(light: bool, ctx: &egui::Context) {
+    if let Ok(mut g) = ACTIVE_PALETTE.lock() {
+        *g = if light { Palette::LIGHT } else { Palette::DARK };
+    }
+    apply_theme(ctx);
+}
 
 /// Uniform height range of every target card, so all cards render the
 /// same compact size (two-line name/path content) regardless of their
@@ -304,6 +377,8 @@ pub struct App {
     /// Logo color customization: hue rotation in degrees (0 = original
     /// colors). Chosen with the swatches in the sidebar, persisted to disk.
     logo_hue: f32,
+    /// Manual theme: true = light, false = dark (persisted to disk).
+    theme_light: bool,
     /// Mobile navigation drawer open? (compact layout only)
     drawer_open: bool,
     /// Desktop sidebar visible? (toggleable with the ☰ button)
@@ -314,10 +389,11 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let (logo_hue, theme_light) = load_settings();
+        set_palette(theme_light, &cc.egui_ctx);
         install_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx);
 
-        let logo_hue = load_logo_hue();
         let logo = cc.egui_ctx.load_texture(
             "rustycache-logo",
             logo_image(logo_hue),
@@ -354,6 +430,7 @@ impl App {
             shared_blocked: targets::shared_storage_blocked(),
             logo,
             logo_hue,
+            theme_light,
             drawer_open: false,
             sidebar_open: true,
             shizuku: ShizukuState::NotRunning,
@@ -691,7 +768,7 @@ impl App {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(BG)
+                    .fill(p().bg)
                     .inner_margin(egui::Margin::same(12)),
             )
             .show(ui, |ui| {
@@ -781,8 +858,8 @@ impl App {
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0, BORDER))
+                    .fill(p().panel)
+                    .stroke(Stroke::new(1.0, p().border))
                     .inner_margin(egui::Margin::symmetric(14, 10))
                     .show(ui, |ui| {
                         ui.set_width(width - 28.0);
@@ -797,126 +874,151 @@ impl App {
     /// (`close_on_pick`) picking a category closes the drawer.
     fn ui_sidebar(&mut self, ui: &mut egui::Ui, close_on_pick: bool) {
         let logo_id = self.logo.id();
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let _ = ui.add(egui::Image::new((logo_id, Vec2::splat(32.0))));
-            ui.add_space(2.0);
-            ui.label(bold_text("Rusty", 22.0).color(TEXT));
-            ui.label(bold_text("Cache", 22.0).color(ACCENT));
-            if close_on_pick {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(egui::Button::new(egui::RichText::new("✕").color(TEXT)).frame(false))
-                        .clicked()
-                    {
-                        self.drawer_open = false;
+        // The footer stays pinned at the bottom; the content above scrolls
+        // when the sidebar is too short to show everything.
+        let footer_h = 58.0;
+        let scroll_h = (ui.available_height() - footer_h).max(160.0);
+        egui::ScrollArea::vertical()
+            .max_height(scroll_h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let _ = ui.add(egui::Image::new((logo_id, Vec2::splat(32.0))));
+                    ui.add_space(2.0);
+                    ui.label(bold_text("Rusty", 22.0).color(p().text));
+                    ui.label(bold_text("Cache", 22.0).color(p().accent));
+                    if close_on_pick {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("✕").color(p().text))
+                                        .frame(false),
+                                )
+                                .clicked()
+                            {
+                                self.drawer_open = false;
+                            }
+                        });
                     }
                 });
-            }
-        });
-        ui.label(egui::RichText::new(TEXTS.sidebar_hint).small().color(MUTED));
-        ui.add_space(6.0);
-        ui.separator();
-        ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(TEXTS.sidebar_hint)
+                        .small()
+                        .color(p().muted),
+                );
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(6.0);
 
-        // Category navigation.
-        let total = self.states.len();
-        if sidebar_item(ui, TEXTS.all_caches, total, self.filter.is_none()) {
-            self.filter = None;
-            if close_on_pick {
-                self.drawer_open = false;
-            }
-        }
-        for kind in [
-            TargetKind::DefaultSelected,
-            TargetKind::DefaultUnselected,
-            TargetKind::SizeOnly,
-        ] {
-            let count = self.states.iter().filter(|s| s.target.kind == kind).count();
-            if sidebar_item(
-                ui,
-                group_title(Some(kind)),
-                count,
-                self.filter == Some(kind),
-            ) {
-                self.filter = Some(kind);
-                if close_on_pick {
-                    self.drawer_open = false;
-                }
-            }
-        }
-
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(6.0);
-
-        // Selection actions.
-        ui.with_layout(Layout::top_down(Align::Min), |ui| {
-            ui.set_max_width(ui.available_width());
-            if ui
-                .add(egui::Button::new(
-                    egui::RichText::new(TEXTS.select_all).color(TEXT),
-                ))
-                .clicked()
-            {
-                for s in &mut self.states {
-                    if s.target.deletable() {
-                        s.selected = true;
+                // Category navigation.
+                let total = self.states.len();
+                if sidebar_item(ui, TEXTS.all_caches, total, self.filter.is_none()) {
+                    self.filter = None;
+                    if close_on_pick {
+                        self.drawer_open = false;
                     }
                 }
-            }
-            if ui
-                .add(egui::Button::new(
-                    egui::RichText::new(TEXTS.clear_sel).color(TEXT),
-                ))
-                .clicked()
-            {
-                for s in &mut self.states {
-                    s.selected = false;
+                for kind in [
+                    TargetKind::DefaultSelected,
+                    TargetKind::DefaultUnselected,
+                    TargetKind::SizeOnly,
+                ] {
+                    let count = self.states.iter().filter(|s| s.target.kind == kind).count();
+                    if sidebar_item(
+                        ui,
+                        group_title(Some(kind)),
+                        count,
+                        self.filter == Some(kind),
+                    ) {
+                        self.filter = Some(kind);
+                        if close_on_pick {
+                            self.drawer_open = false;
+                        }
+                    }
                 }
-            }
-        });
 
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(6.0);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
 
-        // Delete method selection (Android has no trash: always permanent).
-        if !cfg!(target_os = "android") {
-            ui.label(egui::RichText::new(TEXTS.method).small().color(MUTED));
-            ui.radio_value(&mut self.mode, DeleteMode::Trash, TEXTS.m_trash);
-            ui.radio_value(&mut self.mode, DeleteMode::Permanent, TEXTS.m_permanent);
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(6.0);
-        }
+                // Selection actions.
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.set_max_width(ui.available_width());
+                    if ui
+                        .add(egui::Button::new(
+                            egui::RichText::new(TEXTS.select_all).color(p().text),
+                        ))
+                        .clicked()
+                    {
+                        for s in &mut self.states {
+                            if s.target.deletable() {
+                                s.selected = true;
+                            }
+                        }
+                    }
+                    if ui
+                        .add(egui::Button::new(
+                            egui::RichText::new(TEXTS.clear_sel).color(p().text),
+                        ))
+                        .clicked()
+                    {
+                        for s in &mut self.states {
+                            s.selected = false;
+                        }
+                    }
+                });
 
-        // Logo color customization: color swatches rotate the logo's hue.
-        ui.label(egui::RichText::new("Logo color").small().color(MUTED));
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            for offset in LOGO_HUES {
-                if logo_swatch(ui, offset, (self.logo_hue - offset).abs() < 1.0).clicked() {
-                    self.logo_hue = offset;
-                    self.logo
-                        .set(logo_image(offset), egui::TextureOptions::LINEAR);
-                    save_logo_hue(offset);
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+
+                // Delete method selection (Android has no trash: always permanent).
+                if !cfg!(target_os = "android") {
+                    ui.label(egui::RichText::new(TEXTS.method).small().color(p().muted));
+                    ui.radio_value(&mut self.mode, DeleteMode::Trash, TEXTS.m_trash);
+                    ui.radio_value(&mut self.mode, DeleteMode::Permanent, TEXTS.m_permanent);
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
                 }
-            }
-        });
+
+                // Appearance: manual Dark / Light theme and logo color.
+                ui.label(egui::RichText::new("Theme").small().color(p().muted));
+                ui.add_space(2.0);
+                if theme_toggle(ui, self.theme_light) {
+                    self.theme_light = !self.theme_light;
+                    set_palette(self.theme_light, ui.ctx());
+                    save_settings(self.logo_hue, self.theme_light);
+                    ui.ctx().request_repaint();
+                }
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("Logo color").small().color(p().muted));
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for offset in LOGO_HUES {
+                        if logo_swatch(ui, offset, (self.logo_hue - offset).abs() < 1.0).clicked() {
+                            self.logo_hue = offset;
+                            self.logo
+                                .set(logo_image(offset), egui::TextureOptions::LINEAR);
+                            save_settings(offset, self.theme_light);
+                        }
+                    }
+                });
+            });
 
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v1.0.0", ACCENT_BG, ACCENT);
+            pill(ui, "v1.0.1", p().accent_bg, p().accent);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
                     human_bytes(self.all_scanned_size())
                 ))
                 .small()
-                .color(MUTED),
+                .color(p().muted),
             );
         });
     }
@@ -944,14 +1046,15 @@ impl App {
                 let logo_id = self.logo.id();
                 let _ = ui.add(egui::Image::new((logo_id, Vec2::splat(26.0))));
                 ui.add_space(2.0);
-                ui.label(bold_text(title, 20.0).color(TEXT));
+                ui.label(bold_text(title, 20.0).color(p().text));
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let can_scan = !self.scanning() && !self.busy();
-                    let scan_btn = egui::Button::new(bold_text(TEXTS.scan, 14.0).color(BG))
-                        .fill(ACCENT)
-                        .min_size(Vec2::new(74.0, 34.0))
-                        .corner_radius(CornerRadius::same(9));
+                    let scan_btn =
+                        egui::Button::new(bold_text(TEXTS.scan, 14.0).color(p().on_accent))
+                            .fill(p().accent)
+                            .min_size(Vec2::new(74.0, 34.0))
+                            .corner_radius(CornerRadius::same(9));
                     if ui.add_enabled(can_scan, scan_btn).clicked() {
                         self.start_scan();
                     }
@@ -973,7 +1076,7 @@ impl App {
                 self.sidebar_open = !self.sidebar_open;
             }
             ui.vertical(|ui| {
-                ui.heading(bold_text(title, 26.0).color(TEXT));
+                ui.heading(bold_text(title, 26.0).color(p().text));
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -986,9 +1089,9 @@ impl App {
                         let btn = egui::Button::new(
                             egui::RichText::new(format!("Update to v{}", info.version))
                                 .strong()
-                                .color(BG),
+                                .color(p().on_accent),
                         )
-                        .fill(OK)
+                        .fill(p().ok)
                         .corner_radius(CornerRadius::same(9));
                         if ui
                             .add(btn)
@@ -1005,7 +1108,7 @@ impl App {
                         ui.label(
                             egui::RichText::new("Checking for updates…")
                                 .small()
-                                .color(MUTED),
+                                .color(p().muted),
                         );
                     }
                     UpdateState::Installing => {
@@ -1013,14 +1116,14 @@ impl App {
                         ui.label(
                             egui::RichText::new("Downloading update…")
                                 .small()
-                                .color(ACCENT),
+                                .color(p().accent),
                         );
                     }
                     UpdateState::Failed(msg) => {
                         let msg = msg.clone();
                         if ui
                             .add(egui::Button::new(
-                                egui::RichText::new("Retry update").small().color(DANGER),
+                                egui::RichText::new("Retry update").small().color(p().danger),
                             ))
                             .on_hover_text(msg)
                             .clicked()
@@ -1034,7 +1137,7 @@ impl App {
                 // Help / installation guide (leftmost in the right group).
                 if ui
                     .add(egui::Button::new(
-                        egui::RichText::new("Help").small().color(TEXT),
+                        egui::RichText::new("Help").small().color(p().text),
                     ))
                     .clicked()
                 {
@@ -1044,8 +1147,8 @@ impl App {
                 // Primary Scan button (rightmost).
                 let can_scan = !self.scanning() && !self.busy();
                 let scan_btn =
-                    egui::Button::new(egui::RichText::new(TEXTS.scan).strong().color(BG))
-                        .fill(ACCENT)
+                    egui::Button::new(egui::RichText::new(TEXTS.scan).strong().color(p().on_accent))
+                        .fill(p().accent)
                         .min_size(Vec2::new(88.0, 32.0))
                         .corner_radius(CornerRadius::same(9));
                 if ui.add_enabled(can_scan, scan_btn).clicked() {
@@ -1054,7 +1157,7 @@ impl App {
 
                 if self.scanning() {
                     ui.spinner();
-                    ui.label(egui::RichText::new(TEXTS.scanning).small().color(ACCENT));
+                    ui.label(egui::RichText::new(TEXTS.scanning).small().color(p().accent));
                 }
 
                 // Selected-total card.
@@ -1068,8 +1171,8 @@ impl App {
     /// `max_width` wraps the card content so it never fills the header.
     fn ui_total_card(&self, ui: &mut egui::Ui, max_width: f32) {
         egui::Frame::new()
-            .fill(CARD)
-            .stroke(Stroke::new(1.0, BORDER))
+            .fill(p().card)
+            .stroke(Stroke::new(1.0, p().border))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin::symmetric(12, 6))
             .show(ui, |ui| {
@@ -1078,7 +1181,11 @@ impl App {
                 // remaining width.
                 ui.set_max_width(max_width);
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(TEXTS.total_label).small().color(MUTED));
+                    ui.label(
+                        egui::RichText::new(TEXTS.total_label)
+                            .small()
+                            .color(p().muted),
+                    );
                     ui.horizontal(|ui| {
                         // The total eases toward its new value when scans
                         // land or the selection changes.
@@ -1091,13 +1198,13 @@ impl App {
                             egui::RichText::new(human_bytes(shown.round() as u64))
                                 .strong()
                                 .size(19.0)
-                                .color(ACCENT),
+                                .color(p().accent),
                         );
                         if self.selected_unscanned() {
                             ui.label(
                                 egui::RichText::new(TEXTS.unscanned_hint)
                                     .small()
-                                    .color(WARN),
+                                    .color(p().warn),
                             )
                             .on_hover_text(TEXTS.tip_unscanned);
                         }
@@ -1113,7 +1220,7 @@ impl App {
             .shizuku
         {
             ShizukuState::NotRunning => (
-                ACCENT,
+                p().accent,
                 "Connect to Shizuku",
                 String::from(
                     "Start Shizuku (via ADB or root), then return — RustyCache connects automatically and unlocks other apps' caches without the All files access toggle.",
@@ -1121,7 +1228,7 @@ impl App {
                 Some(("Open Shizuku", 0)),
             ),
             ShizukuState::NeedPermission => (
-                ACCENT,
+                p().accent,
                 "Connect to Shizuku",
                 String::from(
                     "Shizuku is running. Tap Authorize and allow RustyCache in the dialog Shizuku shows.",
@@ -1129,28 +1236,28 @@ impl App {
                 Some(("Authorize", 1)),
             ),
             ShizukuState::Connecting => (
-                ACCENT,
+                p().accent,
                 "Connecting to Shizuku…",
                 String::from("Starting the helper service…"),
                 None,
             ),
             ShizukuState::Connected => (
-                OK,
+                p().ok,
                 "Connected to Shizuku",
                 String::from("Other apps' caches are unlocked."),
                 None,
             ),
             ShizukuState::Failed(e) => (
-                DANGER,
+                p().danger,
                 "Shizuku connection failed",
                 e.clone(),
                 Some(("Retry", 2)),
             ),
         };
         let bg = if self.shizuku == ShizukuState::Connected {
-            OK_BG
+            p().ok_bg
         } else {
-            CARD
+            p().card
         };
         egui::Frame::new()
             .fill(bg)
@@ -1168,10 +1275,10 @@ impl App {
                     }
                     ui.label(bold_text(title, 15.0).color(accent));
                 });
-                ui.label(egui::RichText::new(desc).small().color(TEXT));
+                ui.label(egui::RichText::new(desc).small().color(p().text));
                 if let Some((label, which)) = action {
                     ui.add_space(6.0);
-                    let btn = egui::Button::new(bold_text(label, 14.0).color(BG))
+                    let btn = egui::Button::new(bold_text(label, 14.0).color(p().on_accent))
                         .fill(accent)
                         .corner_radius(CornerRadius::same(8));
                     if ui.add(btn).clicked() {
@@ -1182,9 +1289,11 @@ impl App {
                                         "Start Shizuku, then return — RustyCache connects automatically.",
                                     );
                                 } else {
-                                    self.summary = String::from(
-                                        "Shizuku is not installed. Install Shizuku and start it via ADB or root.",
-                                    );
+                                    self.summary = shizuku::last_error().unwrap_or_else(|| {
+                                        String::from(
+                                            "Shizuku could not be opened. Install or enable Shizuku, then try again.",
+                                        )
+                                    });
                                 }
                             }
                             1 => {
@@ -1203,8 +1312,8 @@ impl App {
     /// granted; this banner explains that and opens the settings screen.
     fn ui_access_banner(&mut self, ui: &mut egui::Ui) {
         egui::Frame::new()
-            .fill(WARN_BG)
-            .stroke(Stroke::new(1.0, WARN))
+            .fill(p().warn_bg)
+            .stroke(Stroke::new(1.0, p().warn))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin::symmetric(12, 10))
             .show(ui, |ui| {
@@ -1212,18 +1321,18 @@ impl App {
                 ui.label(
                     egui::RichText::new("Other apps' caches are hidden by Android")
                         .strong()
-                        .color(WARN),
+                        .color(p().warn),
                 );
                 ui.label(
                     egui::RichText::new(
                         "Android blocks access to other apps' cache folders until you allow \"All files access\" for RustyCache. The list refreshes automatically once it is granted.",
                     )
                     .small()
-                    .color(TEXT),
+                    .color(p().text),
                 );
                 ui.add_space(6.0);
-                let btn = egui::Button::new(egui::RichText::new("Allow access").strong().color(BG))
-                    .fill(WARN)
+                let btn = egui::Button::new(egui::RichText::new("Allow access").strong().color(p().on_accent))
+                    .fill(p().warn)
                     .corner_radius(CornerRadius::same(8));
                 if ui.add(btn).clicked() {
                     self.summary = if targets::open_shared_storage_settings() {
@@ -1280,7 +1389,7 @@ impl App {
                 }
             });
             ui.horizontal(|ui| {
-                let small = |t: &str| egui::RichText::new(t).small().color(TEXT);
+                let small = |t: &str| egui::RichText::new(t).small().color(p().text);
                 if ui.add(egui::Button::new(small(TEXTS.select_all))).clicked() {
                     for s in &mut self.states {
                         if s.target.deletable() {
@@ -1309,7 +1418,7 @@ impl App {
             ui.label(
                 egui::RichText::new(format!("{chosen} / {deletable} selected"))
                     .small()
-                    .color(MUTED),
+                    .color(p().muted),
             );
 
             // Sort toggle (right side of the toolbar).
@@ -1321,7 +1430,7 @@ impl App {
                 };
                 if ui
                     .add(egui::Button::new(
-                        egui::RichText::new(label).small().color(TEXT),
+                        egui::RichText::new(label).small().color(p().text),
                     ))
                     .clicked()
                 {
@@ -1399,7 +1508,7 @@ impl App {
                     // Group header.
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(title).strong().color(MUTED));
+                        ui.label(egui::RichText::new(title).strong().color(p().muted));
                         pill(
                             ui,
                             &format!(
@@ -1411,8 +1520,8 @@ impl App {
                                     "targets"
                                 }
                             ),
-                            BORDER,
-                            MUTED,
+                            p().border,
+                            p().muted,
                         );
                     });
                     ui.add_space(4.0);
@@ -1437,8 +1546,8 @@ impl App {
         let is_selected = self.states[idx].selected && self.states[idx].target.deletable();
 
         let mut prep = egui::Frame::new()
-            .fill(CARD)
-            .stroke(Stroke::new(1.0, BORDER))
+            .fill(p().card)
+            .stroke(Stroke::new(1.0, p().border))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin::symmetric(12, 10))
             .begin(ui);
@@ -1483,13 +1592,13 @@ impl App {
                                 egui::Label::new(
                                     egui::RichText::new(name_of(&target.path))
                                         .strong()
-                                        .color(TEXT),
+                                        .color(p().text),
                                 )
                                 .truncate(),
                             );
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(target.label()).small().color(MUTED),
+                                    egui::RichText::new(target.label()).small().color(p().muted),
                                 )
                                 .truncate(),
                             );
@@ -1497,7 +1606,7 @@ impl App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &status {
                         ScanStatus::Pending => {
-                            pill(ui, TEXTS.st_pending, BORDER, MUTED);
+                            pill(ui, TEXTS.st_pending, p().border, p().muted);
                         }
                         ScanStatus::Scanning { .. } => {
                             ui.spinner();
@@ -1509,26 +1618,26 @@ impl App {
                             missing,
                         } => {
                             if *missing {
-                                pill(ui, TEXTS.st_missing, BORDER, MUTED);
+                                pill(ui, TEXTS.st_missing, p().border, p().muted);
                             } else {
                                 ui.vertical(|ui| {
                                     ui.label(
                                         egui::RichText::new(human_bytes(*size))
                                             .strong()
                                             .size(16.0)
-                                            .color(ACCENT),
+                                            .color(p().accent),
                                     );
                                     if *errors > 0 {
                                         ui.label(
                                             egui::RichText::new(format!("{errors} denied"))
                                                 .small()
-                                                .color(WARN),
+                                                .color(p().warn),
                                         );
                                     } else {
                                         ui.label(
                                             egui::RichText::new(format!("{files} files"))
                                                 .small()
-                                                .color(MUTED),
+                                                .color(p().muted),
                                         );
                                     }
                                 });
@@ -1552,18 +1661,18 @@ impl App {
                         ui.label(
                             egui::RichText::new(name_of(&target.path))
                                 .strong()
-                                .color(TEXT),
+                                .color(p().text),
                         );
-                        ui.label(egui::RichText::new(target.label()).small().color(MUTED));
+                        ui.label(egui::RichText::new(target.label()).small().color(p().muted));
                     });
 
                     // Right side: pills, file count, size.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &status {
                         ScanStatus::Pending => {
-                            pill(ui, TEXTS.st_pending, BORDER, MUTED);
+                            pill(ui, TEXTS.st_pending, p().border, p().muted);
                         }
                         ScanStatus::Scanning { .. } => {
-                            pill(ui, TEXTS.st_scanning, ACCENT_BG, ACCENT);
+                            pill(ui, TEXTS.st_scanning, p().accent_bg, p().accent);
                             ui.spinner();
                         }
                         ScanStatus::Done {
@@ -1573,27 +1682,32 @@ impl App {
                             missing,
                         } => {
                             if *missing {
-                                pill(ui, TEXTS.st_missing, BORDER, MUTED)
+                                pill(ui, TEXTS.st_missing, p().border, p().muted)
                                     .on_hover_text(TEXTS.tip_missing);
                             } else {
                                 if *errors > 0 {
-                                    pill(ui, &format!("{errors} access denied"), WARN_BG, WARN)
-                                        .on_hover_text(TEXTS.tip_denied);
+                                    pill(
+                                        ui,
+                                        &format!("{errors} access denied"),
+                                        p().warn_bg,
+                                        p().warn,
+                                    )
+                                    .on_hover_text(TEXTS.tip_denied);
                                 } else if target.deletable() {
-                                    pill(ui, TEXTS.st_ready, OK_BG, OK);
+                                    pill(ui, TEXTS.st_ready, p().ok_bg, p().ok);
                                 } else {
-                                    pill(ui, TEXTS.st_readonly, BORDER, MUTED);
+                                    pill(ui, TEXTS.st_readonly, p().border, p().muted);
                                 }
                                 ui.label(
                                     egui::RichText::new(format!("{files} files"))
                                         .small()
-                                        .color(MUTED),
+                                        .color(p().muted),
                                 );
                                 ui.label(
                                     egui::RichText::new(human_bytes(*size))
                                         .strong()
                                         .size(16.0)
-                                        .color(ACCENT),
+                                        .color(p().accent),
                                 );
                             }
                         }
@@ -1618,6 +1732,14 @@ impl App {
 
         let response = prep.allocate_space(ui);
 
+        // Soft drop shadow under each card (stronger in the light theme).
+        prep.frame.shadow = egui::epaint::Shadow {
+            offset: [0, 3],
+            blur: 12,
+            spread: 0,
+            color: Color32::from_black_alpha(if p().light { 24 } else { 60 }),
+        };
+
         // Animated hover + selection highlight (drawn behind the content):
         // fill brightens, border eases toward the accent color.
         let hover_t =
@@ -1627,9 +1749,12 @@ impl App {
             .ctx()
             .animate_bool_with_time(card_id.with("sel"), is_selected, 0.20);
         let lift = hover_t.max(sel_t * 0.55);
-        prep.frame.fill = CARD.lerp_to_gamma(CARD_HOVER, lift);
-        prep.frame.stroke =
-            Stroke::new(1.0, BORDER.lerp_to_gamma(ACCENT, sel_t.max(hover_t * 0.6)));
+        prep.frame.fill = p().card.lerp_to_gamma(p().card_hover, lift);
+        prep.frame.stroke = Stroke::new(
+            1.0,
+            p().border
+                .lerp_to_gamma(p().accent, sel_t.max(hover_t * 0.6)),
+        );
         prep.paint(ui);
     }
 
@@ -1638,11 +1763,11 @@ impl App {
         ui.add_space(4.0);
 
         let (fill, label) = if self.dry_run {
-            (WARN, TEXTS.clean_preview)
+            (p().warn, TEXTS.clean_preview)
         } else if self.mode == DeleteMode::Permanent {
-            (DANGER, TEXTS.clean_permanent)
+            (p().danger, TEXTS.clean_permanent)
         } else {
-            (ACCENT, TEXTS.clean)
+            (p().accent, TEXTS.clean)
         };
         let has_selection = !self.selected_indices().is_empty();
         let can_clean = has_selection && !self.busy() && !self.scanning();
@@ -1655,19 +1780,19 @@ impl App {
                 ui.label(
                     egui::RichText::new(TEXTS.dry_run)
                         .strong()
-                        .color(if self.dry_run { WARN } else { TEXT }),
+                        .color(if self.dry_run { p().warn } else { p().text }),
                 )
                 .on_hover_text(TEXTS.dry_run_tip);
                 if self.dry_run {
-                    pill(ui, TEXTS.preview, WARN_BG, WARN);
+                    pill(ui, TEXTS.preview, p().warn_bg, p().warn);
                 } else if self.mode == DeleteMode::Permanent {
-                    pill(ui, TEXTS.live, DANGER_BG, DANGER);
+                    pill(ui, TEXTS.live, p().danger_bg, p().danger);
                 } else {
-                    pill(ui, TEXTS.live, ACCENT_BG, ACCENT);
+                    pill(ui, TEXTS.live, p().accent_bg, p().accent);
                 }
             });
             ui.add_space(6.0);
-            let btn = egui::Button::new(egui::RichText::new(label).strong().color(BG))
+            let btn = egui::Button::new(egui::RichText::new(label).strong().color(p().on_accent))
                 .fill(fill)
                 .corner_radius(CornerRadius::same(8))
                 .min_size(Vec2::new(ui.available_width(), 40.0));
@@ -1689,16 +1814,16 @@ impl App {
                     ui.label(
                         egui::RichText::new(TEXTS.dry_run)
                             .strong()
-                            .color(if self.dry_run { WARN } else { TEXT }),
+                            .color(if self.dry_run { p().warn } else { p().text }),
                     )
                     .on_hover_text(TEXTS.dry_run_tip);
                     if self.dry_run {
-                        pill(ui, TEXTS.preview, WARN_BG, WARN);
+                        pill(ui, TEXTS.preview, p().warn_bg, p().warn);
                     } else {
                         let (bg, fg) = if self.mode == DeleteMode::Permanent {
-                            (DANGER_BG, DANGER)
+                            (p().danger_bg, p().danger)
                         } else {
-                            (ACCENT_BG, ACCENT)
+                            (p().accent_bg, p().accent)
                         };
                         pill(ui, TEXTS.live, bg, fg);
                     }
@@ -1708,7 +1833,7 @@ impl App {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Primary clean button (rightmost); color reflects the mode.
-                let btn = egui::Button::new(egui::RichText::new(label).strong().color(BG))
+                let btn = egui::Button::new(egui::RichText::new(label).strong().color(p().on_accent))
                     .fill(fill)
                     .corner_radius(CornerRadius::same(8));
                 if ui
@@ -1737,8 +1862,8 @@ impl App {
 
         // Row 2: rounded status strip with a state dot.
         egui::Frame::new()
-            .fill(CARD)
-            .stroke(Stroke::new(1.0, BORDER))
+            .fill(p().card)
+            .stroke(Stroke::new(1.0, p().border))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
@@ -1748,11 +1873,11 @@ impl App {
                     // green at rest — pulsing while work is in flight.
                     let working = self.busy() || self.scanning();
                     let base = if self.busy() {
-                        WARN
+                        p().warn
                     } else if self.scanning() {
-                        ACCENT
+                        p().accent
                     } else {
-                        OK
+                        p().ok
                     };
                     let pulse = if working {
                         let now = ui.ctx().input(|i| i.time) as f32;
@@ -1784,12 +1909,12 @@ impl App {
                     if compact {
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(&self.summary).small().color(TEXT),
+                                egui::RichText::new(&self.summary).small().color(p().text),
                             )
                             .wrap(),
                         );
                     } else {
-                        ui.label(egui::RichText::new(&self.summary).small().color(TEXT));
+                        ui.label(egui::RichText::new(&self.summary).small().color(p().text));
                     }
                 });
             });
@@ -1823,19 +1948,23 @@ impl App {
                 egui::Grid::new("confirm_summary")
                     .num_columns(2)
                     .show(ui, |ui| {
-                        ui.label(egui::RichText::new(TEXTS.row_targets).color(MUTED));
-                        ui.label(egui::RichText::new(count.to_string()).strong().color(TEXT));
+                        ui.label(egui::RichText::new(TEXTS.row_targets).color(p().muted));
+                        ui.label(
+                            egui::RichText::new(count.to_string())
+                                .strong()
+                                .color(p().text),
+                        );
                         ui.end_row();
-                        ui.label(egui::RichText::new(TEXTS.row_total).color(MUTED));
+                        ui.label(egui::RichText::new(TEXTS.row_total).color(p().muted));
                         ui.label(
                             egui::RichText::new(human_bytes(total))
                                 .strong()
                                 .size(16.0)
-                                .color(ACCENT),
+                                .color(p().accent),
                         );
                         ui.end_row();
-                        ui.label(egui::RichText::new(TEXTS.row_method).color(MUTED));
-                        ui.label(egui::RichText::new(mode_str).strong().color(TEXT));
+                        ui.label(egui::RichText::new(TEXTS.row_method).color(p().muted));
+                        ui.label(egui::RichText::new(mode_str).strong().color(p().text));
                         ui.end_row();
                     });
 
@@ -1843,11 +1972,11 @@ impl App {
 
                 // Colored warning box.
                 let (bg, fg, msg) = if self.dry_run {
-                    (WARN_BG, WARN, TEXTS.warn_dry)
+                    (p().warn_bg, p().warn, TEXTS.warn_dry)
                 } else if self.mode == DeleteMode::Permanent {
-                    (DANGER_BG, DANGER, TEXTS.warn_perm)
+                    (p().danger_bg, p().danger, TEXTS.warn_perm)
                 } else {
-                    (ACCENT_BG, ACCENT, TEXTS.warn_trash)
+                    (p().accent_bg, p().accent, TEXTS.warn_trash)
                 };
                 egui::Frame::new()
                     .fill(bg)
@@ -1864,15 +1993,17 @@ impl App {
                 // Right-aligned, balanced buttons.
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let yes_fill = if self.dry_run {
-                        WARN
+                        p().warn
                     } else if self.mode == DeleteMode::Permanent {
-                        DANGER
+                        p().danger
                     } else {
-                        ACCENT
+                        p().accent
                     };
-                    let yes = egui::Button::new(egui::RichText::new(TEXTS.yes).strong().color(BG))
-                        .fill(yes_fill)
-                        .corner_radius(CornerRadius::same(8));
+                    let yes = egui::Button::new(
+                        egui::RichText::new(TEXTS.yes).strong().color(p().on_accent),
+                    )
+                    .fill(yes_fill)
+                    .corner_radius(CornerRadius::same(8));
                     if ui.add(yes).clicked() {
                         close = true;
                         self.start_clean();
@@ -1934,6 +2065,15 @@ impl App {
                         );
                         guide_section(
                             ui,
+                            "macOS (beta) — build from source",
+                            &[
+                                "git clone https://github.com/theggsrepo/rustycache.git",
+                                "cd rustycache && ./packaging/macos/build-macos.sh",
+                                "open dist/RustyCache.app",
+                            ],
+                        );
+                        guide_section(
+                            ui,
                             "Android",
                             &[
                                 "Install rustycache-*-android-arm64.apk (allow unknown sources)",
@@ -1956,11 +2096,11 @@ impl App {
 
 /// One section of the installation guide: heading + command lines.
 fn guide_section(ui: &mut egui::Ui, title: &str, lines: &[&str]) {
-    ui.label(egui::RichText::new(title).strong().color(ACCENT));
+    ui.label(egui::RichText::new(title).strong().color(p().accent));
     ui.add_space(2.0);
     for line in lines {
         egui::Frame::new()
-            .fill(CRUST)
+            .fill(p().crust)
             .corner_radius(CornerRadius::same(6))
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
@@ -1972,7 +2112,7 @@ fn guide_section(ui: &mut egui::Ui, title: &str, lines: &[&str]) {
                     })
                     .monospace()
                     .small()
-                    .color(TEXT),
+                    .color(p().text),
                 );
             });
     }
@@ -1992,41 +2132,51 @@ impl eframe::App for App {
 /// Applies the modern dark theme (Catppuccin-inspired palette), a refined
 /// type scale and comfortable spacing.
 fn apply_theme(ctx: &egui::Context) {
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = PANEL;
-    v.window_fill = CARD;
-    v.window_stroke = Stroke::new(1.0, BORDER);
+    let pal = p();
+    let theme = if pal.light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    };
+    let mut v = if pal.light {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
+    v.panel_fill = p().panel;
+    v.window_fill = p().card;
+    v.window_stroke = Stroke::new(1.0, p().border);
     v.window_corner_radius = CornerRadius::same(10);
-    v.faint_bg_color = CARD;
-    v.extreme_bg_color = CRUST;
-    v.hyperlink_color = ACCENT;
-    v.warn_fg_color = WARN;
-    v.error_fg_color = DANGER;
-    v.selection.bg_fill = ACCENT_BG;
-    v.selection.stroke = Stroke::new(1.0, ACCENT);
+    v.faint_bg_color = p().card;
+    v.extreme_bg_color = p().crust;
+    v.hyperlink_color = p().accent;
+    v.warn_fg_color = p().warn;
+    v.error_fg_color = p().danger;
+    v.selection.bg_fill = p().accent_bg;
+    v.selection.stroke = Stroke::new(1.0, p().accent);
 
-    v.widgets.noninteractive.weak_bg_fill = PANEL;
-    v.widgets.noninteractive.bg_fill = PANEL;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.noninteractive.weak_bg_fill = p().panel;
+    v.widgets.noninteractive.bg_fill = p().panel;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p().border);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p().text);
     v.widgets.noninteractive.corner_radius = CornerRadius::same(8);
 
-    v.widgets.inactive.weak_bg_fill = CARD;
-    v.widgets.inactive.bg_fill = CARD;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.inactive.weak_bg_fill = p().card;
+    v.widgets.inactive.bg_fill = p().card;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, p().border);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, p().text);
     v.widgets.inactive.corner_radius = CornerRadius::same(8);
 
-    v.widgets.hovered.weak_bg_fill = BORDER;
-    v.widgets.hovered.bg_fill = BORDER;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
-    v.widgets.hovered.fg_stroke = Stroke::new(1.2, TEXT);
+    v.widgets.hovered.weak_bg_fill = p().border;
+    v.widgets.hovered.bg_fill = p().border;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, p().accent);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.2, p().text);
     v.widgets.hovered.corner_radius = CornerRadius::same(8);
 
-    v.widgets.active.weak_bg_fill = BORDER;
-    v.widgets.active.bg_fill = BORDER;
-    v.widgets.active.bg_stroke = Stroke::new(1.2, ACCENT);
-    v.widgets.active.fg_stroke = Stroke::new(1.3, TEXT);
+    v.widgets.active.weak_bg_fill = p().border;
+    v.widgets.active.bg_fill = p().border;
+    v.widgets.active.bg_stroke = Stroke::new(1.2, p().accent);
+    v.widgets.active.fg_stroke = Stroke::new(1.3, p().text);
     v.widgets.active.corner_radius = CornerRadius::same(8);
 
     v.widgets.open = v.widgets.hovered;
@@ -2055,7 +2205,7 @@ fn apply_theme(ctx: &egui::Context) {
         ),
     ];
 
-    ctx.style_mut_of(egui::Theme::Dark, |style| {
+    ctx.style_mut_of(theme, |style| {
         style.visuals = v;
         style.text_styles = text_styles.into_iter().collect();
         style.spacing.item_spacing = Vec2::new(10.0, 8.0);
@@ -2066,6 +2216,7 @@ fn apply_theme(ctx: &egui::Context) {
         style.spacing.scroll.floating = true;
         style.spacing.scroll.floating_width = 6.0;
     });
+    ctx.set_theme(theme);
 }
 
 // ----------------------------------------------------------------------
@@ -2091,16 +2242,16 @@ fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) -> egui::Respon
 fn hamburger_button(ui: &mut egui::Ui, size: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let bg = if response.is_pointer_button_down_on() {
-        BORDER
+        p().border
     } else if response.hovered() {
-        CARD_HOVER
+        p().card_hover
     } else {
-        CARD
+        p().card
     };
     ui.painter().rect_filled(rect, CornerRadius::same(9), bg);
     let c = rect.center();
     let half_w = size * 0.21;
-    let stroke = Stroke::new(2.0, TEXT);
+    let stroke = Stroke::new(2.0, p().text);
     for i in -1..=1 {
         let y = c.y + i as f32 * size * 0.17;
         ui.painter().line_segment(
@@ -2234,6 +2385,34 @@ fn logo_base_hue() -> f32 {
     })
 }
 
+/// Manual Dark / Light theme switch: two-segment control. Returns true when
+/// the user picks the other theme.
+fn theme_toggle(ui: &mut egui::Ui, light: bool) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for (is_light, label) in [(false, "Dark"), (true, "Light")] {
+            let selected = light == is_light;
+            let btn = egui::Button::new(egui::RichText::new(label).small().color(if selected {
+                p().accent
+            } else {
+                p().text
+            }))
+            .fill(if selected { p().accent_bg } else { p().card })
+            .stroke(Stroke::new(
+                1.0,
+                if selected { p().accent } else { p().border },
+            ))
+            .corner_radius(CornerRadius::same(9))
+            .min_size(Vec2::new(64.0, 28.0));
+            if ui.add(btn).clicked() && !selected {
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
 /// Swatch for one logo color preset: a filled circle in the tinted color.
 fn logo_swatch(ui: &mut egui::Ui, hue_offset: f32, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
@@ -2241,11 +2420,13 @@ fn logo_swatch(ui: &mut egui::Ui, hue_offset: f32, selected: bool) -> egui::Resp
     let color = Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8);
     let c = rect.center();
     if selected {
-        ui.painter().circle_stroke(c, 10.5, Stroke::new(2.0, TEXT));
+        ui.painter()
+            .circle_stroke(c, 10.5, Stroke::new(2.0, p().text));
     }
     ui.painter().circle_filled(c, 8.0, color);
     if response.hovered() {
-        ui.painter().circle_stroke(c, 10.5, Stroke::new(1.5, MUTED));
+        ui.painter()
+            .circle_stroke(c, 10.5, Stroke::new(1.5, p().muted));
     }
     response.on_hover_text(if hue_offset == 0.0 {
         "Original logo colors"
@@ -2254,36 +2435,41 @@ fn logo_swatch(ui: &mut egui::Ui, hue_offset: f32, selected: bool) -> egui::Resp
     })
 }
 
-/// Loads the saved logo hue offset (0 when unset or unreadable).
-fn load_logo_hue() -> f32 {
-    let Some(path) = targets::settings_path() else {
-        return 0.0;
-    };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return 0.0;
-    };
-    for line in text.lines() {
-        if let Some(v) = line.strip_prefix("logo_hue=") {
-            if let Ok(h) = v.trim().parse::<f32>() {
-                if h.is_finite() {
-                    return h.rem_euclid(360.0);
+/// Loads the saved appearance settings: (logo hue offset, light theme).
+fn load_settings() -> (f32, bool) {
+    let mut hue = 0.0;
+    let mut light = false;
+    if let Some(path) = targets::settings_path() {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            for line in text.lines() {
+                if let Some(v) = line.strip_prefix("logo_hue=") {
+                    if let Ok(h) = v.trim().parse::<f32>() {
+                        if h.is_finite() {
+                            hue = h.rem_euclid(360.0);
+                        }
+                    }
+                } else if let Some(v) = line.strip_prefix("theme=") {
+                    light = v.trim() == "light";
                 }
             }
         }
     }
-    0.0
+    (hue, light)
 }
 
-/// Persists the logo hue offset (errors are ignored; customization is
-/// cosmetic).
-fn save_logo_hue(hue: f32) {
+/// Persists the appearance settings (errors are ignored; they are cosmetic).
+fn save_settings(hue: f32, light: bool) {
     let Some(path) = targets::settings_path() else {
         return;
     };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::write(&path, format!("logo_hue={}\n", hue.rem_euclid(360.0)));
+    let theme = if light { "light" } else { "dark" };
+    let _ = std::fs::write(
+        &path,
+        format!("logo_hue={}\ntheme={}\n", hue.rem_euclid(360.0), theme),
+    );
 }
 
 /// Animated on/off toggle switch (track + sliding knob). Click toggles.
@@ -2297,14 +2483,14 @@ fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let t = ui
         .ctx()
         .animate_bool_with_time(response.id.with("switch"), *on, 0.15);
-    let track = BORDER.lerp_to_gamma(WARN, t);
+    let track = p().border.lerp_to_gamma(p().warn, t);
     ui.painter()
         .rect_filled(rect, CornerRadius::same(10), track);
     let knob_x = rect.min.x + 10.0 + t * (rect.width() - 20.0);
     ui.painter().circle_filled(
         egui::pos2(knob_x, rect.center().y),
         7.0,
-        if *on { BG } else { TEXT },
+        if *on { p().on_accent } else { p().text },
     );
     response
 }
@@ -2331,10 +2517,13 @@ fn filter_chip(ui: &mut egui::Ui, label: &str, count: usize, selected: bool) -> 
     let btn = egui::Button::new(
         egui::RichText::new(format!("{label} · {count}"))
             .small()
-            .color(if selected { ACCENT } else { TEXT }),
+            .color(if selected { p().accent } else { p().text }),
     )
-    .fill(if selected { ACCENT_BG } else { CARD })
-    .stroke(Stroke::new(1.0, if selected { ACCENT } else { BORDER }))
+    .fill(if selected { p().accent_bg } else { p().card })
+    .stroke(Stroke::new(
+        1.0,
+        if selected { p().accent } else { p().border },
+    ))
     .corner_radius(CornerRadius::same(9));
     ui.add(btn).clicked()
 }
@@ -2345,28 +2534,30 @@ fn sidebar_item(ui: &mut egui::Ui, label: &str, count: usize, selected: bool) ->
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());
     let bg = if selected {
-        ACCENT_BG
+        p().accent_bg
     } else if resp.hovered() {
-        CARD
+        p().card
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
-    let color = if selected { ACCENT } else { TEXT };
+    let color = if selected { p().accent } else { p().text };
     let galley =
         ui.painter()
             .layout_no_wrap(label.to_owned(), egui::FontId::proportional(15.0), color);
     let y = rect.center().y - galley.size().y / 2.0;
     ui.painter()
         .galley(egui::pos2(rect.min.x + 10.0, y), galley, color);
-    let count_g =
-        ui.painter()
-            .layout_no_wrap(count.to_string(), egui::FontId::proportional(12.0), MUTED);
+    let count_g = ui.painter().layout_no_wrap(
+        count.to_string(),
+        egui::FontId::proportional(12.0),
+        p().muted,
+    );
     let cy = rect.center().y - count_g.size().y / 2.0;
     ui.painter().galley(
         egui::pos2(rect.max.x - 10.0 - count_g.size().x, cy),
         count_g,
-        MUTED,
+        p().muted,
     );
     resp.clicked()
 }
@@ -2379,11 +2570,11 @@ fn size_bar(ui: &mut egui::Ui, id: egui::Id, fraction: f32) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(2), BORDER);
+        .rect_filled(rect, CornerRadius::same(2), p().border);
     let fill_w = (rect.width() * t).max(4.0).min(rect.width());
     let fill_rect = Rect::from_min_size(rect.min, Vec2::new(fill_w, rect.height()));
     ui.painter()
-        .rect_filled(fill_rect, CornerRadius::same(2), ACCENT);
+        .rect_filled(fill_rect, CornerRadius::same(2), p().accent);
 }
 
 // ----------------------------------------------------------------------

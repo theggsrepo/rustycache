@@ -92,6 +92,18 @@ pub fn run_command(cmd: &str) -> Result<String, String> {
     }
 }
 
+/// Last Shizuku bridge / JNI error, for diagnostics in the UI (Android only).
+pub fn last_error() -> Option<String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::last_error()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
+
 /// Opens the Shizuku app; returns true if it was launched.
 pub fn open_app() -> bool {
     #[cfg(target_os = "android")]

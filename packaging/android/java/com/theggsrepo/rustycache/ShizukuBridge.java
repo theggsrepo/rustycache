@@ -22,6 +22,15 @@ public final class ShizukuBridge {
 
     private static volatile IUserService userService;
     private static volatile boolean bound;
+    /** Last error message, shown in the app for diagnostics. */
+    private static volatile String lastError;
+
+    /** Returns and clears the last error message ("" if none). */
+    public static String takeLastError() {
+        String e = lastError;
+        lastError = null;
+        return e == null ? "" : e;
+    }
 
     private static final ServiceConnection CONNECTION = new ServiceConnection() {
         @Override
@@ -45,7 +54,23 @@ public final class ShizukuBridge {
     /** 1 if the Shizuku service is running and reachable. */
     public static int ping() {
         try {
-            return Shizuku.pingBinder() ? 1 : 0;
+            boolean ok = Shizuku.pingBinder();
+            if (!ok) {
+                userService = null;
+                bound = false;
+            }
+            return ok ? 1 : 0;
+        } catch (Throwable t) {
+            lastError = "ping: " + t;
+            return 0;
+        }
+    }
+
+    /** 1 if the Shizuku app is installed on this device. */
+    public static int isInstalled(Activity activity) {
+        try {
+            activity.getPackageManager().getPackageInfo(SHIZUKU_PKG, 0);
+            return 1;
         } catch (Throwable t) {
             return 0;
         }
@@ -107,17 +132,37 @@ public final class ShizukuBridge {
         }
     }
 
-    /** Opens the Shizuku app. Returns 1 if it was launched. */
+    /**
+     * Opens the Shizuku app. Returns 1 if it was launched. Tries the regular
+     * launcher intent first, then resolves the launcher activity explicitly
+     * (some ROMs hide launch intents), then the known MainActivity.
+     */
     public static int openShizuku(Activity activity) {
         try {
-            Intent intent = activity.getPackageManager().getLaunchIntentForPackage(SHIZUKU_PKG);
+            PackageManager pm = activity.getPackageManager();
+            Intent intent = pm.getLaunchIntentForPackage(SHIZUKU_PKG);
             if (intent == null) {
-                return 0;
+                Intent query = new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setPackage(SHIZUKU_PKG);
+                java.util.List<android.content.pm.ResolveInfo> acts =
+                        pm.queryIntentActivities(query, 0);
+                if (acts != null && !acts.isEmpty()) {
+                    android.content.pm.ActivityInfo ai = acts.get(0).activityInfo;
+                    intent = new Intent(Intent.ACTION_MAIN)
+                            .addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setComponent(new ComponentName(ai.packageName, ai.name));
+                } else {
+                    intent = new Intent().setComponent(
+                            new ComponentName(SHIZUKU_PKG, "moe.shizuku.manager.MainActivity"));
+                }
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(intent);
+            lastError = null;
             return 1;
         } catch (Throwable t) {
+            lastError = t.toString();
             return 0;
         }
     }

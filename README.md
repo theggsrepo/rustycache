@@ -134,8 +134,8 @@ All packages are attached to the [**v1.0.2 release**](https://github.com/theggsr
 | macOS (beta) | [`rustycache-1.0.2-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-macos-arm64.dmg) (or `-x86_64.dmg` if the runner is Intel) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
-[Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with cargo + NDK r27 + aapt2/d8/apksigner, macOS with
-cargo + hdiutil on a macOS runner). Every push to `main` runs [CI](.github/workflows/ci.yml) —
+[Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with cargo + NDK r27 + aapt2/d8/apksigner; the macOS
+beta `.dmg` is built by the [macOS release](.github/workflows/macos-release.yml) workflow on a macOS runner). Every push to `main` runs [CI](.github/workflows/ci.yml) —
 `cargo check --all-targets` and `cargo test` on Linux and Windows.
 
 ## Features

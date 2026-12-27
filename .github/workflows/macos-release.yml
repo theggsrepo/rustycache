@@ -1,0 +1,37 @@
+name: macOS release (beta)
+
+# Builds the macOS app bundle + .dmg on a macOS runner and attaches the .dmg
+# to the GitHub Release for the tag. Kept separate from "Release builds" so a
+# temporarily unavailable macOS runner never blocks the other platforms.
+"on":
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    name: macOS (.dmg, beta)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build app bundle + .dmg (beta)
+        run: ./packaging/macos/build-macos.sh
+
+      - name: Attach .dmg to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustycache-macos
+          path: dist/*.dmg

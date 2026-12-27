@@ -741,6 +741,10 @@ impl App {
         }
         if self.shizuku == ShizukuState::Connecting {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
+        } else if shizuku::supported() && self.shizuku != ShizukuState::Connected {
+            // Keep polling the Shizuku connection (picks up a delayed binder
+            // or Shizuku being started while the app is open).
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
         }
 
         // Narrow viewports (phones / Android): app bar + navigation drawer
@@ -1011,7 +1015,7 @@ impl App {
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v1.0.1", p().accent_bg, p().accent);
+            pill(ui, "v1.0.2", p().accent_bg, p().accent);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -1276,6 +1280,11 @@ impl App {
                     ui.label(bold_text(title, 15.0).color(accent));
                 });
                 ui.label(egui::RichText::new(desc).small().color(p().text));
+                if self.shizuku == ShizukuState::NotRunning {
+                    if let Some(err) = shizuku::last_error() {
+                        ui.label(egui::RichText::new(err).small().color(p().danger));
+                    }
+                }
                 if let Some((label, which)) = action {
                     ui.add_space(6.0);
                     let btn = egui::Button::new(bold_text(label, 14.0).color(p().on_accent))

@@ -298,14 +298,16 @@ fn with_activity<R>(
     })
 }
 
-/// True when the Shizuku service is running and reachable.
+/// True when the Shizuku service is running and reachable. On a miss this
+/// also asks the Shizuku app to hand its binder over (active pull).
 pub fn shizuku_ping() -> bool {
     let name = JNIString::new("ping");
-    match attach(|env| bridge_int(env, None, &name)) {
-        Ok(v) => {
+    match with_activity(|env, activity| bridge_int_activity(env, activity, &name)) {
+        Ok(v) if v > 0 => {
             set_error(None);
-            v > 0
+            true
         }
+        Ok(_) => false,
         Err(e) => {
             set_error(Some(format!("ping: {e}")));
             false

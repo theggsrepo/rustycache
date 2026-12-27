@@ -8,12 +8,12 @@
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v1.0.1-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v1.0.2-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-stable-a6e3a1)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD%20%7C%20Android%20%7C%20macOS%20(beta)-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> **RustyCache v1.0.1.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
+> **RustyCache v1.0.2.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
 
 A modern dark-themed GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
 cleaning caches on Linux, Windows, FreeBSD and Android, with a **macOS beta** build. It scans in parallel on background threads,
@@ -46,23 +46,23 @@ Uninstall: append `-- --uninstall` when piping, or run `./install.sh --uninstall
 
 | Distro | Command |
 |---|---|
-| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.0.1_amd64.deb` |
-| Any Linux (AppImage) | `chmod +x rustycache-v1.0.1-x86_64.AppImage && ./rustycache-v1.0.1-x86_64.AppImage` |
-| Any Linux (tarball) | `tar xzf rustycache-1.0.1-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.0.2_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v1.0.2-x86_64.AppImage && ./rustycache-v1.0.2-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-1.0.2-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
 | Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
 
 **Installable AppImage** — register it in your application menu:
 
 ```sh
-./packaging/install-appimage.sh rustycache-v1.0.1-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh rustycache-v1.0.2-x86_64.AppImage   # menu entry + ~/.local/bin
 ./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
 ### Windows
 
-- **Installer:** run `rustycache-setup-v1.0.1.exe` — installs to Program Files, adds Start-menu
+- **Installer:** run `rustycache-setup-v1.0.2.exe` — installs to Program Files, adds Start-menu
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
-- **Portable:** unzip `rustycache-v1.0.1-windows-x86_64.zip` and run `rustycache.exe`.
+- **Portable:** unzip `rustycache-v1.0.2-windows-x86_64.zip` and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
 
 ### FreeBSD
@@ -79,7 +79,7 @@ RustyCache for Android is a NativeActivity app (ARM64, Android 7.0+), signed wit
 key for sideloading:
 
 ```sh
-adb install rustycache-1.0.1-android-arm64.apk
+adb install rustycache-1.0.2-android-arm64.apk
 # or copy the .apk to the phone and open it (allow "Install unknown apps")
 ```
 
@@ -104,38 +104,38 @@ adb install rustycache-1.0.1-android-arm64.apk
 
 ### macOS (beta)
 
-macOS support is **beta and not available as a release download yet** — there is no prebuilt
-package on the releases page. You can build the app bundle from source (Xcode command line tools
-required):
+macOS support is **beta**. A `.dmg` installer (drag RustyCache to Applications) is attached to each
+release alongside the other packages. It is ad-hoc signed, not notarized: on first launch right-click
+**Open** (or run `xattr -cr /Applications/RustyCache.app`). Or build it from source with Xcode command
+line tools:
 
 ```sh
 git clone https://github.com/theggsrepo/rustycache.git
 cd rustycache
-./packaging/macos/build-macos.sh      # -> dist/RustyCache.app + rustycache-<ver>-macos-<arch>.zip
+./packaging/macos/build-macos.sh      # -> dist/RustyCache.app + .zip + .dmg
 open dist/RustyCache.app
 ```
 
-The bundle can also be built by CI: open the [CI workflow](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml),
-choose **Run workflow** (manual dispatch), and download the `rustycache-macos-beta` artifact when it
-finishes. It is not attached to GitHub releases. On macOS the usual `~/.cache` / tool-cache targets apply; Trash uses the macOS
-Trash, and self-updates are disabled.
+On macOS the usual `~/.cache` / tool-cache targets apply; Trash uses the macOS Trash, and
+self-updates are disabled.
 
 ## Downloads
 
-All packages are attached to the [**v1.0.1 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.0.1):
+All packages are attached to the [**v1.0.2 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.0.2):
 
 | Platform | Asset |
 |---|---|
-| Linux (Debian-like) | [`rustycache_1.0.1_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.1/rustycache_1.0.1_amd64.deb) |
-| Linux (any distro) | [`rustycache-v1.0.1-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.1/rustycache-v1.0.1-x86_64.AppImage) · [`rustycache-1.0.1-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.1/rustycache-1.0.1-linux-x86_64.tar.gz) |
-| Windows (installer) | [`rustycache-setup-v1.0.1.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.1/rustycache-setup-v1.0.1.exe) |
-| Windows (portable) | [`rustycache-v1.0.1-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.1/rustycache-v1.0.1-windows-x86_64.zip) |
-| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.1/rustycache-freebsd-amd64.tar.gz) |
-| Android (ARM64) | [`rustycache-1.0.1-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.1/rustycache-1.0.1-android-arm64.apk) |
+| Linux (Debian-like) | [`rustycache_1.0.2_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache_1.0.2_amd64.deb) |
+| Linux (any distro) | [`rustycache-v1.0.2-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-v1.0.2-x86_64.AppImage) · [`rustycache-1.0.2-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v1.0.2.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-setup-v1.0.2.exe) |
+| Windows (portable) | [`rustycache-v1.0.2-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-v1.0.2-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-freebsd-amd64.tar.gz) |
+| Android (ARM64) | [`rustycache-1.0.2-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-android-arm64.apk) |
+| macOS (beta) | [`rustycache-1.0.2-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-macos-arm64.dmg) (or `-x86_64.dmg` if the runner is Intel) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
-[Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with
-cargo + NDK r27 + aapt2/d8/apksigner). Every push to `main` runs [CI](.github/workflows/ci.yml) —
+[Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with cargo + NDK r27 + aapt2/d8/apksigner, macOS with
+cargo + hdiutil on a macOS runner). Every push to `main` runs [CI](.github/workflows/ci.yml) —
 `cargo check --all-targets` and `cargo test` on Linux and Windows.
 
 ## Features

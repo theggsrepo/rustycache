@@ -5,7 +5,12 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
+import android.os.SystemClock;
 
 import rikka.shizuku.Shizuku;
 
@@ -51,18 +56,78 @@ public final class ShizukuBridge {
 
     private ShizukuBridge() {}
 
-    /** 1 if the Shizuku service is running and reachable. */
-    public static int ping() {
+    private static volatile IBinder pendingCallback;
+    private static volatile long lastRequestTime;
+
+    /**
+     * 1 if the Shizuku service is running and reachable. When no binder has
+     * been received yet (Shizuku's push protocol can miss apps that were
+     * already running when the service started), asks the Shizuku app to
+     * hand the binder over directly via the REQUEST_BINDER broadcast.
+     */
+    public static int ping(Activity activity) {
         try {
             boolean ok = Shizuku.pingBinder();
-            if (!ok) {
-                userService = null;
-                bound = false;
+            if (ok) {
+                return 1;
             }
-            return ok ? 1 : 0;
+            userService = null;
+            bound = false;
+            requestBinder(activity);
+            return 0;
         } catch (Throwable t) {
             lastError = "ping: " + t;
             return 0;
+        }
+    }
+
+    /**
+     * Active binder pull: broadcasts rikka.shizuku.intent.action.REQUEST_BINDER
+     * to the Shizuku app; its receiver calls the Binder passed in the "data"
+     * bundle (transaction code 1) with Shizuku's IBinder + its APK path.
+     * Throttled to at most one request per 1.5 s.
+     */
+    public static void requestBinder(Activity activity) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastRequestTime < 1500) {
+            return;
+        }
+        lastRequestTime = now;
+        try {
+            final String pkg = activity.getPackageName();
+            IBinder callback = new Binder() {
+                @Override
+                protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                        throws RemoteException {
+                    if (code == 1) {
+                        try {
+                            IBinder shizuku = data.readStrongBinder();
+                            try {
+                                data.readString(); // Shizuku APK path (unused)
+                            } catch (Throwable ignored) {
+                            }
+                            if (shizuku != null) {
+                                Shizuku.onBinderReceived(shizuku, pkg);
+                                lastError = null;
+                            }
+                        } catch (Throwable t) {
+                            lastError = "requestBinder: " + t;
+                        }
+                        return true;
+                    }
+                    return super.onTransact(code, data, reply, flags);
+                }
+            };
+            // Keep a strong reference until the Shizuku app calls us back.
+            pendingCallback = callback;
+            Bundle data = new Bundle();
+            data.putBinder("binder", callback);
+            Intent intent = new Intent("rikka.shizuku.intent.action.REQUEST_BINDER");
+            intent.setPackage(SHIZUKU_PKG);
+            intent.putExtra("data", data);
+            activity.sendBroadcast(intent);
+        } catch (Throwable t) {
+            lastError = "requestBinder: " + t;
         }
     }
 

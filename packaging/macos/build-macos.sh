@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Builds the macOS app bundle (BETA — not published as a release download yet).
+# Builds the macOS app bundle and a .dmg installer (BETA).
 # Run on macOS with Xcode command line tools installed.
 #
-# Output: dist/rustycache-<version>-macos-<arch>.zip containing RustyCache.app
+# Output:
+#   dist/RustyCache.app
+#   dist/rustycache-<version>-macos-<arch>.zip   (app bundle archive)
+#   dist/rustycache-<version>-macos-<arch>.dmg   (drag-to-Applications installer)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -54,3 +57,17 @@ OUT="dist/rustycache-${VER}-macos-${ARCH}.zip"
 rm -f "$OUT"
 (cd dist && zip -qry "$(basename "$OUT")" RustyCache.app)
 echo "ZIP: $OUT (BETA)"
+
+# Drag-to-Applications .dmg (best effort: needs hdiutil, available on macOS).
+DMG="dist/rustycache-${VER}-macos-${ARCH}.dmg"
+if command -v hdiutil >/dev/null 2>&1; then
+  DMG_STAGE="$(mktemp -d)/dmg"
+  mkdir -p "$DMG_STAGE"
+  cp -R "$APP" "$DMG_STAGE/RustyCache.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  rm -f "$DMG"
+  hdiutil create -volname "RustyCache" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG" >/dev/null
+  echo "DMG: $DMG (BETA)"
+else
+  echo "hdiutil not found — skipped .dmg" >&2
+fi

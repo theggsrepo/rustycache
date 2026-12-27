@@ -29,25 +29,3 @@ jobs:
 
       - name: Test
         run: cargo test
-
-  macos-beta:
-    # macOS is in beta: builds the app bundle as a CI artifact only — it is
-    # NOT attached to GitHub releases yet. Runs on manual dispatch only
-    # (macOS runners are expensive / may be queued).
-    name: macOS beta (app bundle)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Build app bundle (beta)
-        run: ./packaging/macos/build-macos.sh
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rustycache-macos-beta
-          path: dist/rustycache-*-macos-*.zip

@@ -115,9 +115,9 @@ cd rustycache
 open dist/RustyCache.app
 ```
 
-CI also builds the bundle on every push as the `rustycache-macos-beta` artifact on the
-[Actions](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml) page (it is not attached
-to GitHub releases). On macOS the usual `~/.cache` / tool-cache targets apply; Trash uses the macOS
+The bundle can also be built by CI: open the [CI workflow](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml),
+choose **Run workflow** (manual dispatch), and download the `rustycache-macos-beta` artifact when it
+finishes. It is not attached to GitHub releases. On macOS the usual `~/.cache` / tool-cache targets apply; Trash uses the macOS
 Trash, and self-updates are disabled.
 
 ## Downloads

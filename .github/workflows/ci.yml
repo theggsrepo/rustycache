@@ -6,6 +6,8 @@ name: CI
   push:
     branches: ["main", "master"]
   pull_request:
+  # Manual run builds the macOS beta bundle artifact.
+  workflow_dispatch:
 
 jobs:
   test:
@@ -30,8 +32,10 @@ jobs:
 
   macos-beta:
     # macOS is in beta: builds the app bundle as a CI artifact only — it is
-    # NOT attached to GitHub releases yet.
+    # NOT attached to GitHub releases yet. Runs on manual dispatch only
+    # (macOS runners are expensive / may be queued).
     name: macOS beta (app bundle)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

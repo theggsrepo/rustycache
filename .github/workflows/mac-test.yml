@@ -1,0 +1,20 @@
+name: mac-test
+"on":
+  workflow_dispatch:
+jobs:
+  m13:
+    runs-on: macos-13
+    steps:
+      - run: uname -m
+  m14:
+    runs-on: macos-14
+    steps:
+      - run: uname -m
+  m15:
+    runs-on: macos-15
+    steps:
+      - run: uname -m
+  m26:
+    runs-on: macos-26
+    steps:
+      - run: uname -m

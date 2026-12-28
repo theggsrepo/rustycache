@@ -40,7 +40,8 @@ from source:
 curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.sh | bash
 ```
 
-Uninstall: append `-- --uninstall` when piping, or run `./install.sh --uninstall`.
+Uninstall: `curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.sh | bash -s -- --uninstall`
+(or run `./install.sh --uninstall`).
 
 ### Linux
 

@@ -35,13 +35,22 @@ EOF
 }
 
 latest_tag() {
+    local tag=""
+    # The /releases/latest redirect carries the tag and is not rate limited
+    # like the GitHub API, so try it first.
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
-            | grep -m1 '"tag_name"' | cut -d'"' -f4
+        tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "${REPO_URL}/releases/latest" 2>/dev/null \
+            | sed -n 's|.*/tag/||p' || true)"
+        if [[ -z "$tag" ]]; then
+            tag="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+                | grep -m1 '"tag_name"' | cut -d'"' -f4 || true)"
+        fi
     else
-        wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" \
-            | grep -m1 '"tag_name"' | cut -d'"' -f4
+        tag="$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+            | grep -m1 '"tag_name"' | cut -d'"' -f4 || true)"
     fi
+    [[ -n "$tag" ]] || return 1
+    printf '%s\n' "$tag"
 }
 
 download() { # url out
@@ -67,14 +76,25 @@ detect_pm() {
     fi
 }
 
+has_tty() { { : </dev/tty; } 2>/dev/null; }
+
 ask() { # question -> 0=yes
-    if have whiptail; then
-        whiptail --title "RustyCache installer" --yesno "$1" 10 60
-    else
-        printf '%s [Y/n] ' "$1"
-        read -r answer
-        [[ -z "${answer}" || "${answer,,}" == "y" || "${answer,,}" == "yes" ]]
+    # When the script itself is piped into bash, stdin is the script, so any
+    # prompt must read from the terminal instead (otherwise it eats the script).
+    if has_tty && have whiptail; then
+        whiptail --title "RustyCache installer" --yesno "$1" 10 60 </dev/tty >/dev/tty 2>&1
+        return $?
     fi
+    local answer=""
+    printf '%s [Y/n] ' "$1"
+    if has_tty; then
+        read -r answer </dev/tty || answer=""
+    elif [[ -t 0 ]]; then
+        read -r answer || answer=""
+    else
+        answer="y" # non-interactive (no terminal): proceed with the default
+    fi
+    [[ -z "${answer}" || "${answer,,}" == "y" || "${answer,,}" == "yes" ]]
 }
 
 # ----------------------------------------------------------------------
@@ -108,10 +128,11 @@ install_aur() {
         TMP="$(mktemp -d)"
         trap 'rm -rf "$TMP"' RETURN
         download "https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=$APP" "$TMP/PKGBUILD" \
-            || die "AUR'dan PKGBUILD alınamadı ($APP paketi yayında mı?)."
-        (cd "$TMP" && makepkg -si --noconfirm)
+            || { err "AUR'dan PKGBUILD alınamadı ($APP paketi yayında mı?)."; return 1; }
+        (cd "$TMP" && makepkg -si --noconfirm) || return 1
     else
-        die "Arch üzerinde ne paru/yay ne makepkg bulundu."
+        err "Arch üzerinde ne paru/yay ne makepkg bulundu."
+        return 1
     fi
 }
 
@@ -130,7 +151,7 @@ install_tarball() {
     TAG="$(latest_tag)" || die "GitHub sürümleri okunamadı (internet?)."
     TMP="$(mktemp -d)"
     trap 'rm -rf "$TMP"' RETURN
-    download "${REPO_URL}/releases/latest/download/rustycache-${TAG}-linux-x86_64.tar.gz" "$TMP/rc.tar.gz" \
+    download "${REPO_URL}/releases/latest/download/rustycache-${TAG#v}-linux-x86_64.tar.gz" "$TMP/rc.tar.gz" \
         || die "tar.gz indirilemedi."
     tar -xzf "$TMP/rc.tar.gz" -C "$TMP"
     # Arşiv düzeni değişebilir (stage/ önekli ya da kökte): ikiliyi bul.
@@ -155,6 +176,7 @@ install_freebsd() {
 install_source() {
     say "Kaynaktan derleniyor (cargo)..."
     have cargo || die "cargo gerekli (örn. pacman -S rust)."
+    have git || die "git gerekli."
     TMP="$(mktemp -d)"
     trap 'rm -rf "$TMP"' RETURN
     git clone --depth 1 "$REPO_URL" "$TMP/rustycache"

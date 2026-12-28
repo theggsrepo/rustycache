@@ -8,12 +8,12 @@
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v1.1.1-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v1.1.2-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-stable-a6e3a1)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD%20%7C%20Android%20%7C%20macOS%20(beta)-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> **RustyCache v1.1.1.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
+> **RustyCache v1.1.2.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
 
 A modern dark-themed GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
 cleaning caches on Linux, Windows, FreeBSD and Android, with a **macOS beta** build. It scans in parallel on background threads,
@@ -47,23 +47,23 @@ Uninstall: `curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/m
 
 | Distro | Command |
 |---|---|
-| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.1.1_amd64.deb` |
-| Any Linux (AppImage) | `chmod +x rustycache-v1.1.1-x86_64.AppImage && ./rustycache-v1.1.1-x86_64.AppImage` |
-| Any Linux (tarball) | `tar xzf rustycache-1.1.1-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.1.2_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v1.1.2-x86_64.AppImage && ./rustycache-v1.1.2-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-1.1.2-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
 | Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
 
 **Installable AppImage** — register it in your application menu:
 
 ```sh
-./packaging/install-appimage.sh rustycache-v1.1.1-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh rustycache-v1.1.2-x86_64.AppImage   # menu entry + ~/.local/bin
 ./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
 ### Windows
 
-- **Installer:** run `rustycache-setup-v1.1.1.exe` — installs to Program Files, adds Start-menu
+- **Installer:** run `rustycache-setup-v1.1.2.exe` — installs to Program Files, adds Start-menu
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
-- **Portable:** unzip `rustycache-v1.1.1-windows-x86_64.zip` and run `rustycache.exe`.
+- **Portable:** unzip `rustycache-v1.1.2-windows-x86_64.zip` and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
 
 ### FreeBSD
@@ -80,7 +80,7 @@ RustyCache for Android is a NativeActivity app (ARM64, Android 7.0+), signed wit
 key for sideloading:
 
 ```sh
-adb install rustycache-1.1.1-android-arm64.apk
+adb install rustycache-1.1.2-android-arm64.apk
 # or copy the .apk to the phone and open it (allow "Install unknown apps")
 ```
 
@@ -122,17 +122,17 @@ self-updates are disabled.
 
 ## Downloads
 
-All packages are attached to the [**v1.1.1 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.1.1):
+All packages are attached to the [**v1.1.2 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.1.2):
 
 | Platform | Asset |
 |---|---|
-| Linux (Debian-like) | [`rustycache_1.1.1_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache_1.1.1_amd64.deb) |
-| Linux (any distro) | [`rustycache-v1.1.1-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache-v1.1.1-x86_64.AppImage) · [`rustycache-1.1.1-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache-1.1.1-linux-x86_64.tar.gz) |
-| Windows (installer) | [`rustycache-setup-v1.1.1.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache-setup-v1.1.1.exe) |
-| Windows (portable) | [`rustycache-v1.1.1-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache-v1.1.1-windows-x86_64.zip) |
-| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache-freebsd-amd64.tar.gz) |
-| Android (ARM64) | [`rustycache-1.1.1-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache-1.1.1-android-arm64.apk) |
-| macOS (beta) | [`rustycache-1.1.1-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/rustycache-1.1.1-macos-arm64.dmg) |
+| Linux (Debian-like) | [`rustycache_1.1.2_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache_1.1.2_amd64.deb) |
+| Linux (any distro) | [`rustycache-v1.1.2-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache-v1.1.2-x86_64.AppImage) · [`rustycache-1.1.2-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache-1.1.2-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v1.1.2.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache-setup-v1.1.2.exe) |
+| Windows (portable) | [`rustycache-v1.1.2-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache-v1.1.2-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache-freebsd-amd64.tar.gz) |
+| Android (ARM64) | [`rustycache-1.1.2-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache-1.1.2-android-arm64.apk) |
+| macOS (beta) | [`rustycache-1.1.2-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.2/rustycache-1.1.2-macos-arm64.dmg) |
 | Checksums | `SHA256SUMS` — SHA-256 of every release asset (verified by the built-in updater) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
@@ -167,26 +167,34 @@ beta `.dmg` is built by the [macOS release](.github/workflows/macos-release.yml)
 - **Checksum-verified updates** — releases ship a `SHA256SUMS` file and the updater refuses to replace or run a download whose SHA-256 does not match.
 - **Sort by size or name** — largest caches first (default), unscanned targets sink to the bottom.
 - **In-app installation guide** — the **Help** button in the top bar shows how to install RustyCache on every OS.
-- **Auto-updates** — the AppImage and Windows installer builds check GitHub Releases on launch; when a newer version exists an **Update to vX** button appears — one click downloads and installs it, no manual download.
+- **Auto-updates** — every desktop build (Linux AppImage, Linux `.deb`/tarball, Windows, FreeBSD, macOS beta) checks GitHub Releases on launch; when a newer version exists an **Update to vX** button appears — one click downloads, checksum-verifies and installs it, no manual download.
 
 ## Auto-updates
 
 How updating works without touching a download page:
 
+On launch the app asks GitHub for the latest release. If a newer one exists an **Update to vX**
+button appears in the header; clicking it downloads the asset for the running platform, verifies its
+SHA-256 and installs it:
+
 | Build | What happens |
 |---|---|
-| **AppImage** (Linux) | On launch the app asks GitHub for the latest release. If a newer one exists, an **Update to vX** button appears in the header. Clicking it downloads the new AppImage, atomically replaces the running one and relaunches the app. |
-| **Windows installer** (`.exe`) | Same check; clicking **Update to vX** downloads the new `rustycache-setup-*.exe`, launches it, and exits so the installer can replace the binary. |
-| `.deb` / `.tar.gz` / FreeBSD / Android / macOS | No self-replacement (managed by your package manager, manual install or the Android package installer) — the update check is skipped; update normally or rebuild from source. |
+| **AppImage** (Linux) | Downloads the new AppImage, stages it next to the running file (so replacing works even when `/tmp` is on a different filesystem, e.g. tmpfs), atomically renames it over the old AppImage and relaunches the app. |
+| **Linux binary** (`.deb`, `.tar.gz`, source build) | Downloads the release tarball, extracts the new binary and atomically replaces the running executable, then relaunches. If the executable lives in a root-owned directory (`/usr/bin`, `/usr/local/bin`, `/opt`) it asks the polkit agent (`pkexec install`) for permission. |
+| **FreeBSD** | Same tarball replacement as the Linux binary build. |
+| **Windows** (installer or portable `.exe`) | Downloads `rustycache-setup-*.exe`, launches it and exits so the installer can replace the binary. |
+| **macOS (beta)** | Downloads the `.dmg` and opens it in Finder (`hdiutil attach`) so the new app can be dragged to Applications. |
+| **Android** | Not self-updating yet — install the new APK manually. |
 
 The check is a single read-only request to `api.github.com` at startup and can fail silently (offline
-is fine — the app just works). Builds from a source checkout and the portable `.zip` do not
-self-update.
+is fine — the app just works).
 
 **Checksum verification:** every release includes `SHA256SUMS` (generated in the release workflow).
-Before replacing the AppImage or launching the Windows installer, the updater downloads
-`SHA256SUMS`, finds the entry for the asset and verifies the downloaded file's SHA-256; a missing
-checksum list or a mismatch aborts the update and deletes the download.
+Before replacing or launching anything, the updater downloads `SHA256SUMS`, finds the entry for the
+asset and verifies the downloaded file's SHA-256; a missing checksum list or a mismatch aborts the
+update and deletes the download.
+
+Network access uses `curl`, `wget` or FreeBSD's `fetch`, whichever is available.
 
 ## How it works
 
@@ -376,7 +384,7 @@ src/
   targets.rs     per-OS cache target definitions (Linux, Windows, FreeBSD, Android)
   shizuku.rs     Shizuku integration (Android; no-ops elsewhere)
   android.rs     Android NativeActivity entry + JNI calls (permissions, Shizuku bridge)
-  updater.rs     GitHub Releases self-updater (AppImage / Windows installer)
+  updater.rs     GitHub Releases self-updater (AppImage, Linux/FreeBSD binary, Windows installer, macOS dmg)
 assets/          logo.svg, icon64.rgba, fonts/Inter-*.ttf, screenshot.png, demo.gif
 packaging/       .desktop, deb/appimage/aur/nsis/android build files, icon.png
   android/       AndroidManifest.xml, res/, java/ (Shizuku bridge), build-apk.sh

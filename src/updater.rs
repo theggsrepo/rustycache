@@ -1,14 +1,19 @@
 //! Self-update from GitHub Releases (no external crates).
 //!
 //! Checks `releases/latest`, compares the tag with the running version and
-//! installs the matching asset:
-//! - Linux (AppImage): downloads the new AppImage and atomically replaces
-//!   the running one (rename over it), then the app relaunches itself.
+//! installs the matching asset for the running platform:
+//! - Linux AppImage: downloads the new AppImage, atomically replaces the
+//!   running one and restarts it.
+//! - Linux binary / FreeBSD (tarball or package-managed installs): downloads
+//!   the release tarball, extracts the new binary and atomically replaces the
+//!   running executable (using `pkexec install` when the location is root-owned).
 //! - Windows: downloads the NSIS installer (`rustycache-setup-*.exe`) and
 //!   launches it; the app exits so the installer can replace the binary.
+//! - macOS: downloads the `.dmg` and opens it in Finder (`hdiutil attach`)
+//!   so the new app can be dragged to Applications.
 //!
-//! Uses `curl` (present on Linux and on Windows 10+) with a `wget`
-//! fallback for the HTTP work.
+//! Uses `curl` (present on Linux and on Windows 10+), `wget`, or FreeBSD's
+//! `fetch` for the HTTP work.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,7 +26,7 @@ const API_URL: &str = "https://api.github.com/repos/theggsrepo/rustycache/releas
 /// A newer release found on GitHub.
 #[derive(Debug, Clone)]
 pub struct UpdateInfo {
-    /// Version without the leading `v` (e.g. "0.2.0").
+    /// Version without the leading `v` (e.g. "1.2.3").
     pub version: String,
     /// Direct download URL of the asset for this platform.
     pub url: String,
@@ -32,13 +37,25 @@ pub struct UpdateInfo {
 }
 
 /// What happened after the update was downloaded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallOutcome {
-    /// The AppImage on disk was replaced — restart to run the new build.
-    Replaced,
-    /// The Windows installer was launched — the app should exit now.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    LaunchedInstaller,
+    /// A file (AppImage or executable) was replaced — restart this path to
+    /// run the new build.
+    Restart(PathBuf),
+    /// An external installer / disk image was launched — the app should exit now.
+    Launched,
+}
+
+/// How this build is packaged, which decides the asset and install method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    LinuxAppImage,
+    LinuxBinary,
+    Windows,
+    MacOs,
+    FreeBsd,
+    Android,
+    Unsupported,
 }
 
 /// The running app version (from Cargo.toml).
@@ -154,7 +171,7 @@ pub fn verify_sha256(path: &Path, expected: &str) -> Result<(), String> {
 
 /// Downloads `url` to `dest` and verifies it against the release's SHA256SUMS.
 /// Nothing is replaced or launched unless the checksum matches.
-fn download_verified(url: &str, dest: &PathBuf, info: &UpdateInfo) -> Result<(), String> {
+fn download_verified(url: &str, dest: &Path, info: &UpdateInfo) -> Result<(), String> {
     let sums_url = info
         .sha256sums_url
         .as_deref()
@@ -169,30 +186,91 @@ fn download_verified(url: &str, dest: &PathBuf, info: &UpdateInfo) -> Result<(),
     })
 }
 
-/// Pick the release asset for the running platform.
-fn pick_asset(urls: &[String]) -> Option<String> {
+/// Which packaging is this process running from?
+pub fn current_platform() -> Platform {
     #[cfg(windows)]
     {
-        urls.iter()
-            .find(|u| u.to_lowercase().contains("setup") && u.to_lowercase().ends_with(".exe"))
-            .cloned()
+        Platform::Windows
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        urls.iter().find(|u| u.ends_with(".AppImage")).cloned()
+        Platform::MacOs
     }
+    #[cfg(target_os = "freebsd")]
+    {
+        Platform::FreeBsd
+    }
+    #[cfg(target_os = "android")]
+    {
+        Platform::Android
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("APPIMAGE").is_some() {
+            Platform::LinuxAppImage
+        } else {
+            Platform::LinuxBinary
+        }
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "android",
+        target_os = "linux"
+    )))]
+    {
+        Platform::Unsupported
+    }
+}
+
+/// Pick the release asset for `platform` + CPU architecture (must match the
+/// names produced by `.github/workflows/release.yml`).
+fn pick_asset_for(urls: &[String], platform: Platform, arch: &str) -> Option<String> {
+    let find =
+        |pred: &dyn Fn(&str) -> bool| urls.iter().find(|u| pred(&u.to_ascii_lowercase())).cloned();
+    match platform {
+        Platform::Windows => find(&|u| u.ends_with(".exe") && u.contains("setup")),
+        Platform::MacOs => {
+            let arch_tag = match arch {
+                "aarch64" => "arm64",
+                "x86_64" => "x86_64",
+                _ => return None,
+            };
+            find(&|u| u.ends_with(".dmg") && u.contains("-macos-") && u.contains(arch_tag))
+        }
+        Platform::FreeBsd => {
+            if arch != "x86_64" {
+                return None;
+            }
+            find(&|u| u.ends_with(".tar.gz") && u.contains("freebsd"))
+        }
+        Platform::LinuxAppImage => match arch {
+            "x86_64" => find(&|u| u.ends_with(".appimage") && u.contains("x86_64")),
+            "aarch64" => find(&|u| u.ends_with(".appimage") && u.contains("aarch64")),
+            _ => None,
+        },
+        Platform::LinuxBinary => {
+            if arch != "x86_64" {
+                return None;
+            }
+            find(&|u| u.ends_with(".tar.gz") && u.contains("linux") && u.contains("x86_64"))
+        }
+        Platform::Android | Platform::Unsupported => None,
+    }
+}
+
+/// Pick the release asset for the running platform/architecture.
+fn pick_asset(urls: &[String]) -> Option<String> {
+    pick_asset_for(urls, current_platform(), std::env::consts::ARCH)
 }
 
 /// Is automatic updating possible for how this build is running?
 pub fn update_supported() -> bool {
-    #[cfg(windows)]
-    {
-        true
-    }
-    #[cfg(not(windows))]
-    {
-        std::env::var_os("APPIMAGE").is_some()
-    }
+    !matches!(
+        current_platform(),
+        Platform::Android | Platform::Unsupported
+    )
 }
 
 // ----------------------------------------------------------------------
@@ -208,19 +286,29 @@ fn fetch_text(url: &str) -> Result<String, String> {
             return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
         }
     }
-    let out = Command::new("wget")
+    if let Ok(out) = Command::new("wget")
         .args(["-qO-", "--timeout=15", url])
         .output()
-        .map_err(|e| format!("curl/wget bulunamadı: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(format!("indirme başarısız: {url}"))
+    {
+        if out.status.success() {
+            return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+        }
     }
+    if let Ok(out) = Command::new("fetch")
+        .args(["-q", "-T", "15", "-o", "-", url])
+        .output()
+    {
+        if out.status.success() {
+            return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+        }
+    }
+    Err(format!(
+        "indirme başarısız (curl/wget/fetch çalışmadı): {url}"
+    ))
 }
 
 /// Download `url` to `dest`.
-fn download(url: &str, dest: &PathBuf) -> Result<(), String> {
+fn download(url: &str, dest: &Path) -> Result<(), String> {
     let dest_str = dest.to_string_lossy().into_owned();
     if let Ok(out) = Command::new("curl")
         .args([
@@ -239,15 +327,182 @@ fn download(url: &str, dest: &PathBuf) -> Result<(), String> {
             return Ok(());
         }
     }
-    let out = Command::new("wget")
+    if let Ok(out) = Command::new("wget")
         .args(["-qO", &dest_str, "--timeout=300", url])
         .output()
-        .map_err(|e| format!("curl/wget bulunamadı: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!("indirme başarısız: {url}"))
+    {
+        if out.status.success() {
+            return Ok(());
+        }
     }
+    if let Ok(out) = Command::new("fetch")
+        .args(["-q", "-T", "300", "-o", &dest_str, url])
+        .output()
+    {
+        if out.status.success() {
+            return Ok(());
+        }
+    }
+    Err(format!("indirme başarısız: {url}"))
+}
+
+// ----------------------------------------------------------------------
+// Install helpers
+// ----------------------------------------------------------------------
+
+/// Unique scratch directory under the system temp dir.
+fn work_dir() -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("rustycache-update-{}-{n}", std::process::id()))
+}
+
+/// Replaces `target` with `src` atomically: the new file is staged next to
+/// the target (same filesystem, so `rename` never hits EXDEV even when /tmp
+/// is a different mount, e.g. tmpfs vs. a home partition), made executable and
+/// renamed over the target. If the target directory is not writable (system
+/// install e.g. /usr/bin, /opt), retries through `pkexec install`.
+fn atomic_replace(src: &Path, target: &Path) -> Result<(), String> {
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| format!("invalid target path: {}", target.display()))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| String::from("rustycache"));
+    let staged = parent.join(format!(".{name}.update-{}", std::process::id()));
+    let result = (|| -> std::io::Result<()> {
+        std::fs::copy(src, &staged)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+        }
+        std::fs::rename(&staged, target)
+    })();
+    match result {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&staged);
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                // EACCES (13) / EPERM (1) / EROFS (30): install location is
+                // root-owned. Ask the desktop polkit agent for help.
+                let code = e.raw_os_error().unwrap_or(0);
+                if matches!(e.kind(), std::io::ErrorKind::PermissionDenied) || code == 30 {
+                    if let Ok(status) = Command::new("pkexec")
+                        .args(["install", "-Dm755"])
+                        .arg(src)
+                        .arg(target)
+                        .status()
+                    {
+                        if status.success() {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            Err(format!("değiştirilemedi: {}: {e}", target.display()))
+        }
+    }
+}
+
+/// Finds the `rustycache` binary inside an extracted release archive.
+fn find_binary(dir: &Path, name: &str) -> Option<PathBuf> {
+    let staged = dir.join("stage").join(name);
+    if staged.is_file() {
+        return Some(staged);
+    }
+    let direct = dir.join(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().and_then(|n| n.to_str()) == Some(name) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn install_windows(info: &UpdateInfo) -> Result<InstallOutcome, String> {
+    let dest = std::env::temp_dir().join("rustycache-setup.exe");
+    download_verified(&info.url, &dest, info)?;
+    Command::new(&dest)
+        .spawn()
+        .map_err(|e| format!("kurulum başlatılamadı: {e}"))?;
+    Ok(InstallOutcome::Launched)
+}
+
+fn install_macos(info: &UpdateInfo) -> Result<InstallOutcome, String> {
+    let dir = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("Downloads"))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    let dest = dir.join(&info.asset_name);
+    download_verified(&info.url, &dest, info)?;
+    let status = Command::new("hdiutil")
+        .arg("attach")
+        .arg(&dest)
+        .status()
+        .map_err(|e| format!("hdiutil attach çalıştırılamadı: {e}"))?;
+    if !status.success() {
+        return Err(format!("hdiutil attach başarısız ({status})"));
+    }
+    Ok(InstallOutcome::Launched)
+}
+
+/// Downloads the new AppImage, verifies it and atomically replaces `appimage`.
+fn install_appimage_to(info: &UpdateInfo, appimage: &Path) -> Result<InstallOutcome, String> {
+    let target = std::fs::canonicalize(appimage).unwrap_or_else(|_| appimage.to_path_buf());
+    let work = work_dir();
+    std::fs::create_dir_all(&work).map_err(|e| format!("geçici dizin: {e}"))?;
+    let downloaded = work.join(&info.asset_name);
+    let res = download_verified(&info.url, &downloaded, info)
+        .and_then(|()| atomic_replace(&downloaded, &target));
+    let _ = std::fs::remove_dir_all(&work);
+    res?;
+    Ok(InstallOutcome::Restart(target))
+}
+
+/// Downloads the release tarball, extracts the binary and atomically replaces
+/// the executable at `exe`.
+fn install_binary_to(info: &UpdateInfo, exe: &Path) -> Result<InstallOutcome, String> {
+    let target = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let work = work_dir();
+    let extract = work.join("extract");
+    let archive = work.join(&info.asset_name);
+    std::fs::create_dir_all(&extract).map_err(|e| format!("geçici dizin: {e}"))?;
+    let outcome = (|| -> Result<InstallOutcome, String> {
+        download_verified(&info.url, &archive, info)?;
+        let status = Command::new("tar")
+            .arg("-xzf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&extract)
+            .status()
+            .map_err(|e| format!("tar çalıştırılamadı: {e}"))?;
+        if !status.success() {
+            return Err(format!("arşiv açılamadı ({status})"));
+        }
+        let binary =
+            find_binary(&extract, "rustycache").ok_or("arşivde rustycache ikilisi bulunamadı")?;
+        atomic_replace(&binary, &target)?;
+        Ok(InstallOutcome::Restart(target))
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    outcome
 }
 
 // ----------------------------------------------------------------------
@@ -277,38 +532,39 @@ pub fn check_for_update() -> Result<Option<UpdateInfo>, String> {
 
 /// Download and install the update.
 pub fn install_update(info: &UpdateInfo) -> Result<InstallOutcome, String> {
-    let tmp_dir = std::env::temp_dir();
-
-    #[cfg(windows)]
-    {
-        let dest = tmp_dir.join("rustycache-setup.exe");
-        download_verified(&info.url, &dest, info)?;
-        Command::new(&dest)
-            .spawn()
-            .map_err(|e| format!("kurulum başlatılamadı: {e}"))?;
-        Ok(InstallOutcome::LaunchedInstaller)
-    }
-
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let target = std::env::var_os("APPIMAGE")
-            .map(PathBuf::from)
-            .ok_or("otomatik güncelleme yalnızca AppImage sürümünde kullanılabilir")?;
-        let tmp = tmp_dir.join(format!("rustycache-{}.AppImage", info.version));
-        download_verified(&info.url, &tmp, info)?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("izin ayarlanamadı: {e}"))?;
-        // Atomic replace: rename over the running AppImage (the old inode
-        // stays alive for the current process until it exits).
-        std::fs::rename(&tmp, &target).map_err(|e| format!("değiştirilemedi: {e}"))?;
-        Ok(InstallOutcome::Replaced)
+    match current_platform() {
+        Platform::Windows => install_windows(info),
+        Platform::MacOs => install_macos(info),
+        Platform::LinuxAppImage => {
+            let appimage = std::env::var_os("APPIMAGE")
+                .map(PathBuf::from)
+                .ok_or("APPIMAGE ortam değişkeni yok")?;
+            install_appimage_to(info, &appimage)
+        }
+        Platform::LinuxBinary | Platform::FreeBsd => {
+            let exe =
+                std::env::current_exe().map_err(|e| format!("çalışan ikili bulunamadı: {e}"))?;
+            install_binary_to(info, &exe)
+        }
+        Platform::Android | Platform::Unsupported => Err(String::from(
+            "otomatik güncelleme bu platformda desteklenmiyor",
+        )),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::collections::HashMap;
+    #[cfg(unix)]
+    use std::io::{Read, Write};
+    #[cfg(unix)]
+    use std::net::TcpListener;
+    #[cfg(unix)]
+    use std::sync::Arc;
+    #[cfg(unix)]
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn version_comparison() {
@@ -381,6 +637,54 @@ mod tests {
         assert!(info.sha256sums_url.is_some());
     }
 
+    /// Real asset names of the v1.1.1 release.
+    fn release_urls() -> Vec<String> {
+        [
+            "rustycache-1.1.1-android-arm64.apk",
+            "rustycache-1.1.1-linux-x86_64.tar.gz",
+            "rustycache-1.1.1-macos-arm64.dmg",
+            "rustycache-freebsd-amd64.tar.gz",
+            "rustycache-setup-v1.1.1.exe",
+            "rustycache-v1.1.1-windows-x86_64.zip",
+            "rustycache-v1.1.1-x86_64.AppImage",
+            "rustycache_1.1.1_amd64.deb",
+            "SHA256SUMS",
+        ]
+        .iter()
+        .map(|n| format!("https://github.com/theggsrepo/rustycache/releases/download/v1.1.1/{n}"))
+        .collect()
+    }
+
+    #[test]
+    fn picks_asset_per_platform() {
+        let urls = release_urls();
+        assert_eq!(
+            pick_asset_for(&urls, Platform::LinuxAppImage, "x86_64").as_deref(),
+            Some(urls[6].as_str())
+        );
+        assert_eq!(
+            pick_asset_for(&urls, Platform::LinuxBinary, "x86_64").as_deref(),
+            Some(urls[1].as_str())
+        );
+        assert_eq!(
+            pick_asset_for(&urls, Platform::Windows, "x86_64").as_deref(),
+            Some(urls[4].as_str())
+        );
+        assert_eq!(
+            pick_asset_for(&urls, Platform::MacOs, "aarch64").as_deref(),
+            Some(urls[2].as_str())
+        );
+        assert_eq!(
+            pick_asset_for(&urls, Platform::FreeBsd, "x86_64").as_deref(),
+            Some(urls[3].as_str())
+        );
+        // No asset for unsupported architectures / platforms.
+        assert!(pick_asset_for(&urls, Platform::MacOs, "x86_64").is_none());
+        assert!(pick_asset_for(&urls, Platform::FreeBsd, "aarch64").is_none());
+        assert!(pick_asset_for(&urls, Platform::Android, "aarch64").is_none());
+        assert!(pick_asset_for(&urls, Platform::Unsupported, "x86_64").is_none());
+    }
+
     #[test]
     fn parses_github_style_json() {
         let json = r#"{
@@ -393,10 +697,224 @@ mod tests {
         assert_eq!(json_string(json, "tag_name").as_deref(), Some("v0.2.0"));
         let urls = asset_urls(json);
         assert_eq!(urls.len(), 2);
-        let picked = pick_asset(&urls).expect("asset");
-        #[cfg(not(windows))]
-        assert!(picked.ends_with(".AppImage"));
-        #[cfg(windows)]
-        assert!(picked.ends_with(".exe"));
+        assert_eq!(
+            pick_asset_for(&urls, Platform::LinuxAppImage, "x86_64").as_deref(),
+            Some("https://example.com/rustycache-v0.2.0-x86_64.AppImage")
+        );
+        assert_eq!(
+            pick_asset_for(&urls, Platform::Windows, "x86_64").as_deref(),
+            Some("https://example.com/rustycache-setup-v0.2.0.exe")
+        );
+        // A Linux tarball install must not grab the AppImage or the setup exe.
+        assert!(pick_asset_for(&urls, Platform::LinuxBinary, "x86_64").is_none());
+    }
+
+    // ------------------------------------------------------------------
+    // Install-path tests with a tiny local HTTP server (Unix only)
+    // ------------------------------------------------------------------
+
+    #[cfg(unix)]
+    struct Server {
+        url: String,
+        stop: Arc<AtomicBool>,
+        handle: Option<std::thread::JoinHandle<()>>,
+    }
+
+    #[cfg(unix)]
+    impl Server {
+        fn start(files: HashMap<String, Vec<u8>>) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            listener.set_nonblocking(true).expect("nonblocking");
+            let port = listener.local_addr().unwrap().port();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_bg = Arc::clone(&stop);
+            let handle = std::thread::spawn(move || {
+                while !stop_bg.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let mut buf = [0u8; 4096];
+                            let n = stream.read(&mut buf).unwrap_or(0);
+                            let req = String::from_utf8_lossy(&buf[..n]);
+                            let path = req
+                                .lines()
+                                .next()
+                                .and_then(|l| l.split_whitespace().nth(1))
+                                .unwrap_or("/");
+                            let body = files.get(path).cloned();
+                            let (status, payload) = match body {
+                                Some(b) => ("200 OK", b),
+                                None => ("404 Not Found", Vec::new()),
+                            };
+                            let header = format!(
+                                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                payload.len()
+                            );
+                            let _ = stream.write_all(header.as_bytes());
+                            let _ = stream.write_all(&payload);
+                            let _ = stream.flush();
+                        }
+                        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            Self {
+                url: format!("http://127.0.0.1:{port}"),
+                stop,
+                handle: Some(handle),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for Server {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(h) = self.handle.take() {
+                let _ = h.join();
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn sha256_hex(data: &[u8]) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(data);
+        let digest = hasher.finalize();
+        let mut out = String::new();
+        for b in digest {
+            use std::fmt::Write as _;
+            let _ = write!(out, "{b:02x}");
+        }
+        out
+    }
+
+    #[cfg(unix)]
+    fn test_dir(name: &str) -> PathBuf {
+        // Under the project's target/ (a different filesystem from /tmp on
+        // many systems), so the cross-device rename bug would be caught here.
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("rc-upd-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn appimage_update_replaces_across_filesystems() {
+        let payload = b"NEW-APPIMAGE-CONTENT".to_vec();
+        let asset = "rustycache-v9.9.9-x86_64.AppImage";
+        let sums = format!("{}  {asset}\n", sha256_hex(&payload));
+        let mut files = HashMap::new();
+        files.insert(format!("/{asset}"), payload.clone());
+        files.insert(String::from("/SHA256SUMS"), sums.into_bytes());
+        let server = Server::start(files);
+        let info = UpdateInfo {
+            version: String::from("9.9.9"),
+            url: format!("{}/{asset}", server.url),
+            asset_name: String::from(asset),
+            sha256sums_url: Some(format!("{}/SHA256SUMS", server.url)),
+        };
+
+        let dir = test_dir("appimage");
+        let target = dir.join("RustyCache.AppImage");
+        std::fs::write(&target, b"OLD").unwrap();
+
+        let outcome = install_appimage_to(&info, &target).expect("install");
+        assert_eq!(outcome, InstallOutcome::Restart(target.clone()));
+        assert_eq!(std::fs::read(&target).unwrap(), payload);
+        // Executable bit set on the replaced file.
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+        assert_ne!(mode & 0o111, 0, "new AppImage must be executable");
+        // No staged temp files left next to the target.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".update-"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn appimage_update_rejects_bad_checksum() {
+        let asset = "rustycache-v9.9.9-x86_64.AppImage";
+        let mut files = HashMap::new();
+        files.insert(format!("/{asset}"), b"TAMPERED".to_vec());
+        files.insert(
+            String::from("/SHA256SUMS"),
+            format!("{}  {asset}\n", sha256_hex(b"expected")).into_bytes(),
+        );
+        let server = Server::start(files);
+        let info = UpdateInfo {
+            version: String::from("9.9.9"),
+            url: format!("{}/{asset}", server.url),
+            asset_name: String::from(asset),
+            sha256sums_url: Some(format!("{}/SHA256SUMS", server.url)),
+        };
+        let dir = test_dir("badsum");
+        let target = dir.join("RustyCache.AppImage");
+        std::fs::write(&target, b"KEEP-ME").unwrap();
+        let err = install_appimage_to(&info, &target).unwrap_err();
+        assert!(err.contains("checksum"), "unexpected error: {err}");
+        assert_eq!(std::fs::read(&target).unwrap(), b"KEEP-ME");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn binary_update_replaces_from_tarball() {
+        // Build a release-style tarball (stage/rustycache) with system tar.
+        let src_root = test_dir("bin-src");
+        let stage = src_root.join("stage");
+        std::fs::create_dir_all(&stage).unwrap();
+        let new_bin = stage.join("rustycache");
+        std::fs::write(&new_bin, b"NEW-BINARY").unwrap();
+        let asset = "rustycache-9.9.9-linux-x86_64.tar.gz";
+        let archive = src_root.join(asset);
+        let status = Command::new("tar")
+            .arg("-czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&src_root)
+            .arg("stage")
+            .status()
+            .expect("run tar");
+        assert!(status.success());
+        let payload = std::fs::read(&archive).unwrap();
+
+        let mut files = HashMap::new();
+        files.insert(format!("/{asset}"), payload.clone());
+        files.insert(
+            String::from("/SHA256SUMS"),
+            format!("{}  {asset}\n", sha256_hex(&payload)).into_bytes(),
+        );
+        let server = Server::start(files);
+        let info = UpdateInfo {
+            version: String::from("9.9.9"),
+            url: format!("{}/{asset}", server.url),
+            asset_name: String::from(asset),
+            sha256sums_url: Some(format!("{}/SHA256SUMS", server.url)),
+        };
+
+        let dir = test_dir("bin");
+        let target_exe = dir.join("rustycache");
+        std::fs::write(&target_exe, b"OLD-BINARY").unwrap();
+
+        let outcome = install_binary_to(&info, &target_exe).expect("install");
+        assert_eq!(outcome, InstallOutcome::Restart(target_exe.clone()));
+        assert_eq!(std::fs::read(&target_exe).unwrap(), b"NEW-BINARY");
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&target_exe).unwrap().permissions().mode();
+        assert_ne!(mode & 0o111, 0, "replaced binary must be executable");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&src_root);
     }
 }

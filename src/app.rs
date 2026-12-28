@@ -497,15 +497,13 @@ impl App {
             }
             Ok(UpdateResult::Installed(Ok(outcome))) => {
                 match outcome {
-                    InstallOutcome::Replaced => {
-                        // Relaunch the freshly replaced AppImage and exit.
-                        if let Some(appimage) = std::env::var_os("APPIMAGE") {
-                            let _ = std::process::Command::new(appimage).spawn();
-                        }
+                    InstallOutcome::Restart(path) => {
+                        // Relaunch the freshly replaced AppImage / binary and exit.
+                        let _ = std::process::Command::new(path).spawn();
                     }
-                    InstallOutcome::LaunchedInstaller => {
-                        // The Windows installer takes over; close so it can
-                        // replace the running binary.
+                    InstallOutcome::Launched => {
+                        // The Windows installer / macOS disk image takes over;
+                        // close so the old build can be replaced.
                     }
                 }
                 std::process::exit(0);

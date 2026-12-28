@@ -32,16 +32,26 @@ explicit confirmation, and dry-run is on by default.**
 
 ## Quick install (TUI installer)
 
-One command — detects your distro, installs the native package when there is one
-(`.deb` on Debian-like systems) and falls back to a release tarball or building
-from source:
+One command — fetches the latest release, **verifies its SHA-256 against the release `SHA256SUMS`**
+and installs the native package for your system:
+
+| System | Installed as |
+|---|---|
+| Debian-like (`apt-get` + `dpkg`) | `.deb` package |
+| Other Linux x86_64 / FreeBSD amd64 | release tarball binary → `/usr/local/bin/rustycache` |
+| Any other OS/arch | built from the tagged source with `cargo` |
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.sh | bash
+
+# other modes
+curl -fsSL .../install.sh | bash -s -- --appimage   # AppImage + menu entry in ~/.local/bin (self-updating)
+curl -fsSL .../install.sh | bash -s -- --source     # build from source
+curl -fsSL .../install.sh | bash -s -- --uninstall  # remove package/binary/AppImage/menu entry
 ```
 
-Uninstall: `curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.sh | bash -s -- --uninstall`
-(or run `./install.sh --uninstall`).
+Options: `--appimage`, `--binary`, `--source`, `--uninstall`, `--help`. The installer prints the
+release version it installs (`RustyCache 1.1.2 installer …`) and aborts on a checksum mismatch.
 
 ### Linux
 
@@ -371,7 +381,7 @@ repository** — configure them under Settings → Secrets and variables → Act
 | `packaging/macos/build-macos.sh` | `dist/RustyCache.app` + `rustycache-<ver>-macos-<arch>.zip` (beta, run on macOS) |
 | `packaging/aur/PKGBUILD` | AUR package source (Arch) |
 | `packaging/windows/rustycache.nsi` | Windows installer script (built by CI with NSIS) |
-| `install.sh` | universal TUI installer |
+| `install.sh` | quick installer for `curl | bash` (checksum-verified `.deb` / binary / AppImage / source) |
 
 ## Project layout
 

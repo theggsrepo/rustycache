@@ -1,220 +1,296 @@
 #!/usr/bin/env bash
 #
-# RustyCache — universal TUI installer.
+# RustyCache — quick installer.
 #
-# Detects your OS and package manager, then installs RustyCache the native
-# way when possible (AUR on Arch-like systems, .deb on Debian-like systems)
-# and falls back to a release tarball or building from source.
+# Fetches the latest release from GitHub, verifies its SHA-256 checksum and
+# installs it the native way for the system:
+#   - Debian-like (apt):  .deb package
+#   - other Linux x86_64: release tarball -> /usr/local/bin/rustycache
+#   - FreeBSD amd64:      release tarball -> /usr/local/bin/rustycache
+#   - anything else:      builds from the tagged source with cargo
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.sh | bash
-#   ./install.sh [--uninstall]
+#   curl -fsSL ... | bash -s -- --appimage     # AppImage + menu entry in ~/.local/bin
+#   curl -fsSL ... | bash -s -- --uninstall
+#   ./install.sh [--appimage | --binary | --source] [--uninstall] [--help]
 
 set -euo pipefail
 
 REPO="theggsrepo/rustycache"
 REPO_URL="https://github.com/${REPO}"
+RAW_URL="https://raw.githubusercontent.com/${REPO}/main"
 APP="rustycache"
-UNINSTALL=0
-[[ "${1:-}" == "--uninstall" ]] && UNINSTALL=1
+ACTION="install"
+MODE="auto" # auto | appimage | binary | source
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-err() { printf '\033[1;31mHATA:\033[0m %s\n' "$*" >&2; }
+err() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; }
 die() { err "$*"; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
 
-banner() {
-    printf '\033[1;35m'
-    cat <<'EOF'
-    ____                   __  __
-   / __ \____  ___  ____  / /_/ /_  ___  _____
-  / /_/ / __ \/ _ \/ __ \/ __/ __ \/ _ \/ ___/
- / _, _/ /_/ /  __/ / / / /_/ /_/ /  __/ /
-/_/ |_|\____/\___/_/ /_/\__/_.___/\___/_/
+usage() {
+    cat <<EOF
+RustyCache installer — installs the latest release (checksum-verified).
+
+Usage:
+  install.sh [options]
+
+Options:
+  --appimage   Install the AppImage to ~/.local/bin with a desktop entry
+  --binary     Install the Linux/FreeBSD release binary to /usr/local/bin
+  --source     Build from source with cargo
+  --uninstall  Remove RustyCache (package, binary, AppImage, menu entry)
+  -h, --help   Show this help
+
+Without options the installer picks the native package for your system
+(.deb on Debian-like distros, the release tarball elsewhere).
 EOF
-    printf '\033[0m\n'
 }
+
+for arg in "$@"; do
+    case "$arg" in
+        --appimage) MODE="appimage" ;;
+        --binary | --tarball) MODE="binary" ;;
+        --source) MODE="source" ;;
+        --uninstall) ACTION="uninstall" ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            err "Unknown option: $arg"
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+# ----------------------------------------------------------------------
+# Helpers
+# ----------------------------------------------------------------------
 
 latest_tag() {
     local tag=""
     # The /releases/latest redirect carries the tag and is not rate limited
     # like the GitHub API, so try it first.
-    if command -v curl >/dev/null 2>&1; then
-        tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "${REPO_URL}/releases/latest" 2>/dev/null \
-            | sed -n 's|.*/tag/||p' || true)"
+    if have curl; then
+        tag="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "${REPO_URL}/releases/latest" 2>/dev/null |
+            sed -n 's|.*/tag/||p' || true)"
         if [[ -z "$tag" ]]; then
-            tag="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-                | grep -m1 '"tag_name"' | cut -d'"' -f4 || true)"
+            tag="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null |
+                grep -m1 '"tag_name"' | cut -d'"' -f4 || true)"
         fi
-    else
-        tag="$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-            | grep -m1 '"tag_name"' | cut -d'"' -f4 || true)"
+    elif have wget; then
+        tag="$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null |
+            grep -m1 '"tag_name"' | cut -d'"' -f4 || true)"
     fi
     [[ -n "$tag" ]] || return 1
     printf '%s\n' "$tag"
 }
 
-download() { # url out
-    if command -v curl >/dev/null 2>&1; then
-        curl -fSL --retry 3 -o "$2" "$1"
+fetch_text() { # url
+    local url="$1"
+    if have curl && curl -fsSL --max-time 30 "$url"; then return 0; fi
+    if have wget && wget -qO- --timeout=30 "$url"; then return 0; fi
+    if have fetch && fetch -q -T 30 -o - "$url"; then return 0; fi
+    return 1
+}
+
+download() { # url dest
+    local url="$1" dest="$2"
+    say "Downloading $(basename "$dest")..."
+    if have curl && curl -fSL --retry 3 --retry-delay 2 -o "$dest" "$url"; then return 0; fi
+    if have wget && wget -qO "$dest" --tries=3 "$url"; then return 0; fi
+    if have fetch && fetch -q -T 300 -o "$dest" "$url"; then return 0; fi
+    return 1
+}
+
+sha256_of() { # file
+    if have sha256sum; then
+        sha256sum "$1" | awk '{print $1}'
+    elif have shasum; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    elif have openssl; then
+        openssl dgst -sha256 "$1" | awk '{print $NF}'
     else
-        wget -q --tries=3 -O "$2" "$1"
+        die "No SHA-256 tool found (need sha256sum, shasum or openssl)."
     fi
 }
 
-have() { command -v "$1" >/dev/null 2>&1; }
-
-# ----------------------------------------------------------------------
-# Platform detection
-# ----------------------------------------------------------------------
-detect_pm() {
-    if have pacman; then echo "pacman"
-    elif have apt; then echo "apt"
-    elif have dnf; then echo "dnf"
-    elif have zypper; then echo "zypper"
-    elif have pkg && [[ "$(uname)" == "FreeBSD" ]]; then echo "freebsd"
-    else echo "none"
+verify_download() { # file asset_name
+    local file="$1" name="$2" sums expected actual
+    sums="$(fetch_text "${REPO_URL}/releases/download/${TAG}/SHA256SUMS")" ||
+        die "Could not download SHA256SUMS for ${TAG}."
+    expected="$(printf '%s\n' "$sums" | awk -v n="$name" '($2 == n || $2 == ("*" n)) {print $1; exit}')"
+    [[ -n "$expected" ]] || die "No SHA256SUMS entry for ${name}."
+    actual="$(sha256_of "$file")"
+    if [[ "${actual,,}" != "${expected,,}" ]]; then
+        die "Checksum mismatch for ${name} (expected ${expected}, got ${actual})."
     fi
+    say "Checksum OK."
 }
 
-has_tty() { { : </dev/tty; } 2>/dev/null; }
-
-ask() { # question -> 0=yes
-    # When the script itself is piped into bash, stdin is the script, so any
-    # prompt must read from the terminal instead (otherwise it eats the script).
-    if has_tty && have whiptail; then
-        whiptail --title "RustyCache installer" --yesno "$1" 10 60 </dev/tty >/dev/tty 2>&1
-        return $?
-    fi
-    local answer=""
-    printf '%s [Y/n] ' "$1"
-    if has_tty; then
-        read -r answer </dev/tty || answer=""
-    elif [[ -t 0 ]]; then
-        read -r answer || answer=""
-    else
-        answer="y" # non-interactive (no terminal): proceed with the default
-    fi
-    [[ -z "${answer}" || "${answer,,}" == "y" || "${answer,,}" == "yes" ]]
-}
-
-# ----------------------------------------------------------------------
-# Uninstall
-# ----------------------------------------------------------------------
-uninstall() {
-    say "RustyCache kaldırılıyor..."
-    if have pacman && pacman -Qi "$APP" >/dev/null 2>&1; then
-        sudo pacman -Rns "$APP"
-    elif have dpkg && dpkg -s "$APP" >/dev/null 2>&1; then
-        sudo apt remove "$APP"
-    else
-        sudo rm -f "/usr/local/bin/$APP"
-        sudo rm -f "/usr/share/applications/$APP.desktop"
-        sudo rm -f "/usr/share/icons/hicolor/256x256/apps/$APP.png"
-    fi
-    say "Kaldırıldı."
+# Replace a root-owned binary atomically (avoids ETXTBSY on a running app).
+install_binary_atomically() { # src dest
+    local src="$1" dest="$2" staged
+    staged="$(dirname "$dest")/.${APP}.new"
+    sudo install -Dm755 "$src" "$staged"
+    sudo mv -f "$staged" "$dest"
 }
 
 # ----------------------------------------------------------------------
 # Install methods
 # ----------------------------------------------------------------------
-install_aur() {
-    say "AUR üzerinden kuruluyor..."
-    if have paru; then
-        paru -S --needed "$APP"
-    elif have yay; then
-        yay -S --needed "$APP"
-    elif have makepkg; then
-        say "AUR yardımcısı yok; PKGBUILD ile derleniyor..."
-        TMP="$(mktemp -d)"
-        trap 'rm -rf "$TMP"' RETURN
-        download "https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=$APP" "$TMP/PKGBUILD" \
-            || { err "AUR'dan PKGBUILD alınamadı ($APP paketi yayında mı?)."; return 1; }
-        (cd "$TMP" && makepkg -si --noconfirm) || return 1
-    else
-        err "Arch üzerinde ne paru/yay ne makepkg bulundu."
-        return 1
-    fi
-}
 
 install_deb() {
-    say "En son .deb paketi indiriliyor..."
-    TAG="$(latest_tag)" || die "GitHub sürümleri okunamadı (internet?)."
-    TMP="$(mktemp -d)"
-    trap 'rm -rf "$TMP"' RETURN
-    download "${REPO_URL}/releases/latest/download/rustycache_${TAG#v}_amd64.deb" "$TMP/rustycache.deb" \
-        || die ".deb indirilemedi."
-    sudo apt install -y "$TMP/rustycache.deb"
+    local name="rustycache_${VER}_amd64.deb"
+    download "${REPO_URL}/releases/download/${TAG}/${name}" "${TMP}/${name}" || die "Download failed."
+    verify_download "${TMP}/${name}" "$name"
+    say "Installing .deb package..."
+    sudo apt-get install -y "${TMP}/${name}"
+    say "Installed. Run: ${APP}"
 }
 
-install_tarball() {
-    say "Serbest ikili (tar.gz) kuruluyor..."
-    TAG="$(latest_tag)" || die "GitHub sürümleri okunamadı (internet?)."
-    TMP="$(mktemp -d)"
-    trap 'rm -rf "$TMP"' RETURN
-    download "${REPO_URL}/releases/latest/download/rustycache-${TAG#v}-linux-x86_64.tar.gz" "$TMP/rc.tar.gz" \
-        || die "tar.gz indirilemedi."
-    tar -xzf "$TMP/rc.tar.gz" -C "$TMP"
-    # Arşiv düzeni değişebilir (stage/ önekli ya da kökte): ikiliyi bul.
-    BIN="$(find "$TMP" -type f -name "$APP" | head -n 1)"
-    [[ -n "$BIN" ]] || die "Arşivde $APP ikilisi bulunamadı."
-    sudo install -Dm755 "$BIN" "/usr/local/bin/$APP"
-    say "Kuruldu: /usr/local/bin/$APP"
+install_binary() {
+    local name="rustycache-${VER}-linux-x86_64.tar.gz" bin
+    download "${REPO_URL}/releases/download/${TAG}/${name}" "${TMP}/${name}" || die "Download failed."
+    verify_download "${TMP}/${name}" "$name"
+    tar -xzf "${TMP}/${name}" -C "$TMP"
+    bin="${TMP}/stage/${APP}"
+    if [[ ! -f "$bin" ]]; then
+        bin="$(find "$TMP" -type f -name "$APP" | head -n 1)"
+    fi
+    [[ -n "$bin" && -f "$bin" ]] || die "The release archive does not contain ${APP}."
+    say "Installing binary to /usr/local/bin/${APP}..."
+    install_binary_atomically "$bin" "/usr/local/bin/${APP}"
+    say "Installed. Run: ${APP}"
 }
 
 install_freebsd() {
-    say "FreeBSD ikilisi kuruluyor..."
-    TAG="$(latest_tag)" || die "GitHub sürümleri okunamadı (internet?)."
-    TMP="$(mktemp -d)"
-    trap 'rm -rf "$TMP"' RETURN
-    download "${REPO_URL}/releases/latest/download/rustycache-freebsd-amd64.tar.gz" "$TMP/rc.tgz" \
-        || die "FreeBSD paketi indirilemedi."
-    tar -xzf "$TMP/rc.tgz" -C "$TMP"
-    sudo install -m 755 "$TMP/rustycache" /usr/local/bin/
-    say "Kuruldu: /usr/local/bin/$APP"
+    local name="rustycache-freebsd-amd64.tar.gz"
+    download "${REPO_URL}/releases/download/${TAG}/${name}" "${TMP}/${name}" || die "Download failed."
+    verify_download "${TMP}/${name}" "$name"
+    tar -xzf "${TMP}/${name}" -C "$TMP"
+    [[ -f "${TMP}/${APP}" ]] || die "The release archive does not contain ${APP}."
+    say "Installing binary to /usr/local/bin/${APP}..."
+    install_binary_atomically "${TMP}/${APP}" "/usr/local/bin/${APP}"
+    say "Installed. Run: ${APP}"
+}
+
+install_appimage() {
+    local name="rustycache-v${VER}-x86_64.AppImage"
+    local bin_dir="${HOME}/.local/bin"
+    local apps_dir="${HOME}/.local/share/applications"
+    local icon_dir="${HOME}/.local/share/icons/hicolor/256x256/apps"
+    local target="${bin_dir}/${APP}.AppImage"
+    download "${REPO_URL}/releases/download/${TAG}/${name}" "${TMP}/${name}" || die "Download failed."
+    verify_download "${TMP}/${name}" "$name"
+    mkdir -p "$bin_dir" "$apps_dir" "$icon_dir"
+    install -m755 "${TMP}/${name}" "${target}.new"
+    mv -f "${target}.new" "$target"
+    if fetch_text "${RAW_URL}/packaging/icon.png" > "${TMP}/icon.png" 2>/dev/null &&
+        [[ -s "${TMP}/icon.png" ]]; then
+        cp "${TMP}/icon.png" "${icon_dir}/${APP}.png"
+    fi
+    cat > "${apps_dir}/${APP}.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RustyCache
+GenericName=Cache Cleaner
+Comment=Scan and clean user and package caches with dry-run and trash support
+Exec=${target}
+Icon=${APP}
+Terminal=false
+Categories=System;Utility;FileTools;
+StartupNotify=true
+StartupWMClass=rustycache
+EOF
+    if have update-desktop-database; then
+        update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
+    fi
+    say "Installed AppImage to ${target} (menu entry: RustyCache)."
+    say "Run: ${target}"
 }
 
 install_source() {
-    say "Kaynaktan derleniyor (cargo)..."
-    have cargo || die "cargo gerekli (örn. pacman -S rust)."
-    have git || die "git gerekli."
-    TMP="$(mktemp -d)"
-    trap 'rm -rf "$TMP"' RETURN
-    git clone --depth 1 "$REPO_URL" "$TMP/rustycache"
-    (cd "$TMP/rustycache" && cargo build --release)
-    sudo install -Dm755 "$TMP/rustycache/target/release/rustycache" "/usr/local/bin/$APP"
-    say "Kuruldu: /usr/local/bin/$APP"
+    have cargo || die "Rust (cargo) is required to build from source."
+    have git || die "git is required to build from source."
+    say "Building ${TAG} from source..."
+    git clone --quiet --depth 1 --branch "$TAG" "$REPO_URL" "${TMP}/src"
+    (cd "${TMP}/src" && cargo build --release)
+    install_binary_atomically "${TMP}/src/target/release/${APP}" "/usr/local/bin/${APP}"
+    say "Installed. Run: ${APP}"
+}
+
+uninstall() {
+    say "Removing RustyCache..."
+    if have pacman && pacman -Qi "$APP" >/dev/null 2>&1; then
+        sudo pacman -Rns --noconfirm "$APP"
+    elif have dpkg && dpkg -s "$APP" >/dev/null 2>&1; then
+        sudo apt-get remove -y "$APP"
+    fi
+    if [[ -f "/usr/local/bin/${APP}" ]]; then
+        sudo rm -f "/usr/local/bin/${APP}"
+    fi
+    rm -f "${HOME}/.local/bin/${APP}.AppImage" \
+        "${HOME}/.local/share/applications/${APP}.desktop" \
+        "${HOME}/.local/share/icons/hicolor/256x256/apps/${APP}.png"
+    if have update-desktop-database; then
+        update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
+    fi
+    say "Removed."
 }
 
 # ----------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------
-banner
 
-if (( UNINSTALL )); then
+if [[ "$ACTION" == "uninstall" ]]; then
     uninstall
     exit 0
 fi
 
-PM="$(detect_pm)"
-say "Algılanan sistem: $(uname -s) ($(uname -m)), paket yöneticisi: ${PM}"
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+TAG="$(latest_tag)" || die "Could not determine the latest release (offline?)."
+VER="${TAG#v}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 
-case "$PM" in
-    pacman)
-        # AUR paketi henüz yayında olmayabilir; olmayan durumda otomatik
-        # olarak serbest ikiliye (tar.gz) düşülür.
-        if ask "AUR'dan kurulum denensin mi? (paket yayında değilse tar.gz'e düşülür)"; then
-            if ! install_aur; then
-                say "AUR kurulumu başarısız; serbest ikiliye geçiliyor..."
-                install_tarball
-            fi
+say "RustyCache ${VER} installer (${OS} ${ARCH})"
+
+if [[ "$MODE" == "source" ]]; then
+    install_source
+    exit 0
+fi
+
+case "$OS" in
+    Linux)
+        if [[ "$ARCH" != "x86_64" ]]; then
+            say "No prebuilt Linux binary for ${ARCH}; building from source."
+            install_source
+        elif [[ "$MODE" == "appimage" ]]; then
+            install_appimage
+        elif [[ "$MODE" == "binary" ]]; then
+            install_binary
+        elif have apt-get && have dpkg; then
+            install_deb
         else
-            install_tarball
+            install_binary
         fi
         ;;
-    apt)     install_deb ;;
-    dnf|zypper) install_tarball ;;
-    freebsd) install_freebsd ;;
-    *)       install_source ;;
+    FreeBSD)
+        if [[ "$ARCH" != "amd64" && "$ARCH" != "x86_64" ]]; then
+            say "No prebuilt FreeBSD binary for ${ARCH}; building from source."
+            install_source
+        else
+            install_freebsd
+        fi
+        ;;
+    *)
+        say "No prebuilt package for ${OS}; building from source."
+        install_source
+        ;;
 esac
-
-say "Bitti! Başlatmak için: $APP"

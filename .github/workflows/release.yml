@@ -172,6 +172,40 @@ jobs:
             | sort | xargs -r sha256sum > SHA256SUMS
           cat SHA256SUMS
 
+      - name: Verify every artifact has the tag version
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          echo "Expecting version $VER in every artifact"
+          tmp="$(mktemp -d)"
+          # Linux tarball: binary + bundled README badge
+          tar -xzf "dist/rustycache-${VER}-linux-x86_64.tar.gz" -C "$tmp" stage/rustycache stage/README.md
+          grep -aqF "$VER" "$tmp/stage/rustycache"
+          grep -q "release-v${VER}-" "$tmp/stage/README.md"
+          # Linux AppImage: extract and check the binary
+          cp "dist/rustycache-v${VER}-x86_64.AppImage" "$tmp/rc.AppImage"
+          chmod +x "$tmp/rc.AppImage"
+          (cd "$tmp" && ./rc.AppImage --appimage-extract >/dev/null)
+          grep -aqF "$VER" "$tmp/squashfs-root/usr/bin/rustycache"
+          # Linux .deb metadata
+          dpkg-deb -f "dist/rustycache_${VER}_amd64.deb" Version | grep -Fx "$VER"
+          # FreeBSD binary
+          tar -xzf dist/rustycache-freebsd-amd64.tar.gz -C "$tmp" rustycache
+          grep -aqF "$VER" "$tmp/rustycache"
+          # Windows portable binary
+          unzip -p "dist/rustycache-v${VER}-windows-x86_64.zip" rustycache.exe > "$tmp/rustycache.exe"
+          grep -aqF "$VER" "$tmp/rustycache.exe"
+          # Android APK manifest versionName
+          unzip -p "dist/rustycache-${VER}-android-arm64.apk" AndroidManifest.xml > "$tmp/AndroidManifest.xml"
+          python3 - "$tmp/AndroidManifest.xml" "$VER" <<'PY'
+          import sys
+          data = open(sys.argv[1], "rb").read()
+          ver = sys.argv[2]
+          if ver.encode("utf-8") not in data and ver.encode("utf-16le") not in data:
+              raise SystemExit(f"version {ver} not found in AndroidManifest.xml")
+          PY
+          echo "All artifacts report version $VER."
+
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:

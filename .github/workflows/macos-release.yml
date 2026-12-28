@@ -25,6 +25,15 @@ jobs:
       - name: Build app bundle + .dmg (beta)
         run: ./packaging/macos/build-macos.sh
 
+      - name: Verify version matches tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          plutil -extract CFBundleShortVersionString raw dist/RustyCache.app/Contents/Info.plist | grep -Fx "$VER"
+          strings dist/RustyCache.app/Contents/MacOS/rustycache | grep -F "$VER" >/dev/null
+          echo "macOS app reports version $VER."
+
       - name: Attach .dmg to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2

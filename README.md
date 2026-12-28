@@ -137,7 +137,10 @@ All packages are attached to the [**v1.1.2 release**](https://github.com/theggsr
 
 Every tag (`v*`) triggers a fresh build of all packages via
 [Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with cargo + NDK r27 + aapt2/d8/apksigner; the macOS
-beta `.dmg` is built by the [macOS release](.github/workflows/macos-release.yml) workflow on a macOS runner). Every push to `main` runs [CI](.github/workflows/ci.yml) —
+beta `.dmg` is built by the [macOS release](.github/workflows/macos-release.yml) workflow on a macOS runner).
+Before publishing, the workflow verifies that every artifact carries the tag's version (Linux binaries,
+AppImage, `.deb` metadata, FreeBSD binary, Windows binary and the APK manifest) so all platforms always
+ship the same release. Every push to `main` runs [CI](.github/workflows/ci.yml) —
 `cargo check --all-targets` and `cargo test` on Linux and Windows.
 
 ## Features

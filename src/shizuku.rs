@@ -47,21 +47,16 @@ pub fn request_permission() {
     crate::android::shizuku_request_permission();
 }
 
-/// Binds the Shizuku helper (user) service.
-pub fn bind_service() {
-    #[cfg(target_os = "android")]
-    crate::android::shizuku_bind();
-}
-
-/// True once the helper service is connected and ready for commands.
-pub fn service_ready() -> bool {
+/// Human-readable connection details (binder state, Shizuku API version,
+/// uid, permission, last bridge error) for the UI and bug reports.
+pub fn diagnose() -> Option<String> {
     #[cfg(target_os = "android")]
     {
-        crate::android::shizuku_ready()
+        crate::android::shizuku_diagnose()
     }
     #[cfg(not(target_os = "android"))]
     {
-        false
+        None
     }
 }
 

@@ -3,15 +3,20 @@ package com.theggsrepo.rustycache;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.os.SystemClock;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+
+import moe.shizuku.server.IRemoteProcess;
+import moe.shizuku.server.IShizukuService;
 import rikka.shizuku.Shizuku;
 
 /**
@@ -19,16 +24,25 @@ import rikka.shizuku.Shizuku;
  * (see src/android.rs). Shizuku lets an app run code as the shell user
  * (ADB privileges), which is how RustyCache unlocks other apps' caches on
  * Android 11+ without the "All files access" settings toggle.
+ *
+ * The app receives Shizuku's binder through {@code rikka.shizuku.ShizukuProvider}
+ * (declared in AndroidManifest.xml). If that push was missed (for example
+ * Shizuku was started after this app), {@link #ping(Activity)} asks the Shizuku
+ * app to hand the binder over directly via the REQUEST_BINDER broadcast.
+ *
+ * Commands run through Shizuku's remote-process API
+ * ({@code IShizukuService.newProcess}) — no user-service class loading or
+ * second process is involved.
  */
 public final class ShizukuBridge {
     private static final int REQUEST_CODE = 4201;
     private static final String PKG = "com.theggsrepo.rustycache";
     private static final String SHIZUKU_PKG = "moe.shizuku.privileged.api";
 
-    private static volatile IUserService userService;
-    private static volatile boolean bound;
     /** Last error message, shown in the app for diagnostics. */
     private static volatile String lastError;
+    private static volatile IBinder pendingCallback;
+    private static volatile long lastRequestTime;
 
     /** Returns and clears the last error message ("" if none). */
     public static String takeLastError() {
@@ -37,27 +51,11 @@ public final class ShizukuBridge {
         return e == null ? "" : e;
     }
 
-    private static final ServiceConnection CONNECTION = new ServiceConnection() {
-        @Override
-        public void onServiceConnected(ComponentName name, IBinder binder) {
-            try {
-                userService = IUserService.Stub.asInterface(binder);
-            } catch (Throwable t) {
-                userService = null;
-            }
-        }
-
-        @Override
-        public void onServiceDisconnected(ComponentName name) {
-            userService = null;
-            bound = false;
-        }
-    };
+    private static void record(String where, Throwable t) {
+        lastError = where + ": " + t;
+    }
 
     private ShizukuBridge() {}
-
-    private static volatile IBinder pendingCallback;
-    private static volatile long lastRequestTime;
 
     /**
      * 1 if the Shizuku service is running and reachable. When no binder has
@@ -67,16 +65,13 @@ public final class ShizukuBridge {
      */
     public static int ping(Activity activity) {
         try {
-            boolean ok = Shizuku.pingBinder();
-            if (ok) {
+            if (Shizuku.pingBinder()) {
                 return 1;
             }
-            userService = null;
-            bound = false;
             requestBinder(activity);
             return 0;
         } catch (Throwable t) {
-            lastError = "ping: " + t;
+            record("ping", t);
             return 0;
         }
     }
@@ -94,41 +89,82 @@ public final class ShizukuBridge {
         }
         lastRequestTime = now;
         try {
-            final String pkg = activity.getPackageName();
-            IBinder callback = new Binder() {
-                @Override
-                protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
-                        throws RemoteException {
-                    if (code == 1) {
-                        try {
-                            IBinder shizuku = data.readStrongBinder();
+            IBinder callback = pendingCallback;
+            if (callback == null) {
+                callback = new Binder() {
+                    @Override
+                    protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                            throws RemoteException {
+                        if (code == 1) {
                             try {
-                                data.readString(); // Shizuku APK path (unused)
-                            } catch (Throwable ignored) {
+                                IBinder shizuku = data.readStrongBinder();
+                                try {
+                                    data.readString(); // Shizuku APK path (unused)
+                                } catch (Throwable ignored) {
+                                }
+                                if (shizuku != null) {
+                                    Shizuku.onBinderReceived(shizuku, PKG);
+                                    lastError = null;
+                                } else {
+                                    lastError = "Shizuku app returned no binder (service not started?)";
+                                }
+                            } catch (Throwable t) {
+                                record("requestBinder callback", t);
                             }
-                            if (shizuku != null) {
-                                Shizuku.onBinderReceived(shizuku, pkg);
-                                lastError = null;
-                            }
-                        } catch (Throwable t) {
-                            lastError = "requestBinder: " + t;
+                            return true;
                         }
-                        return true;
+                        return super.onTransact(code, data, reply, flags);
                     }
-                    return super.onTransact(code, data, reply, flags);
-                }
-            };
-            // Keep a strong reference until the Shizuku app calls us back.
-            pendingCallback = callback;
+                };
+                // Keep a strong reference until the Shizuku app calls us back.
+                pendingCallback = callback;
+            }
             Bundle data = new Bundle();
             data.putBinder("binder", callback);
             Intent intent = new Intent("rikka.shizuku.intent.action.REQUEST_BINDER");
             intent.setPackage(SHIZUKU_PKG);
+            intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
             intent.putExtra("data", data);
             activity.sendBroadcast(intent);
         } catch (Throwable t) {
-            lastError = "requestBinder: " + t;
+            record("requestBinder", t);
         }
+    }
+
+    /** Human-readable connection details for the UI / bug reports. */
+    public static String diagnose() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            IBinder binder = Shizuku.getBinder();
+            boolean ok = binder != null && binder.pingBinder();
+            sb.append("binder ").append(ok ? "ok" : "none");
+            if (ok) {
+                try {
+                    sb.append(" · api ").append(Shizuku.getVersion());
+                } catch (Throwable t) {
+                    sb.append(" · api ?");
+                }
+                try {
+                    sb.append(" · uid ").append(Shizuku.getUid());
+                } catch (Throwable t) {
+                    sb.append(" · uid ?");
+                }
+                try {
+                    sb.append(" · perm ")
+                            .append(Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                                    ? "granted" : "missing");
+                } catch (Throwable t) {
+                    sb.append(" · perm err ").append(t);
+                }
+            }
+        } catch (Throwable t) {
+            sb.append("diagnose err ").append(t);
+        }
+        String e = lastError;
+        if (e != null && !e.isEmpty()) {
+            sb.append(" · ").append(e);
+        }
+        return sb.toString();
     }
 
     /** 1 if the Shizuku app is installed on this device. */
@@ -146,6 +182,7 @@ public final class ShizukuBridge {
         try {
             return Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED ? 1 : 0;
         } catch (Throwable t) {
+            record("checkSelfPermission", t);
             return 0;
         }
     }
@@ -154,46 +191,67 @@ public final class ShizukuBridge {
     public static void requestPermission(Activity activity) {
         try {
             Shizuku.requestPermission(REQUEST_CODE);
+            lastError = null;
+        } catch (Throwable t) {
+            record("requestPermission", t);
+        }
+    }
+
+    private static void drain(InputStream in, ByteArrayOutputStream out) {
+        try (InputStream s = in) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = s.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
         } catch (Throwable ignored) {
         }
     }
 
-    /** Binds the helper user service (safe to call repeatedly). */
-    public static void bind(Activity activity) {
-        if (bound) {
-            return;
-        }
-        bound = true;
-        try {
-            Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
-                    new ComponentName(PKG, ShizukuUserService.class.getName()))
-                    .daemon(false)
-                    .processNameSuffix("shizuku")
-                    .debuggable(false)
-                    .version(1);
-            Shizuku.bindUserService(args, CONNECTION);
-        } catch (Throwable t) {
-            bound = false;
-        }
-    }
-
-    /** 1 once the helper service is connected. */
-    public static int ready() {
-        return userService != null ? 1 : 0;
-    }
-
-    /** Runs a shell command as the shell user. Returns null if not connected. */
+    /**
+     * Runs a shell command as the shell user (UID 2000) via Shizuku's remote
+     * process API. Returns "EXIT:<code>\n<output>" (stdout + stderr), or null
+     * when the Shizuku binder is not available.
+     */
     public static String runCommand(String command) {
-        IUserService s = userService;
-        if (s == null) {
-            return null;
-        }
         try {
-            return s.runCommand(command);
+            IBinder binder = Shizuku.getBinder();
+            if (binder == null || !binder.pingBinder()) {
+                lastError = "Shizuku binder not received";
+                return null;
+            }
+            IShizukuService service = IShizukuService.Stub.asInterface(binder);
+            IRemoteProcess process = service.newProcess(
+                    new String[]{"/system/bin/sh", "-c", command}, null, "/");
+            if (process == null) {
+                lastError = "Shizuku newProcess returned null";
+                return "ERROR:newProcess returned null";
+            }
+            InputStream stdout = new ParcelFileDescriptor.AutoCloseInputStream(
+                    process.getInputStream());
+            InputStream stderr = new ParcelFileDescriptor.AutoCloseInputStream(
+                    process.getErrorStream());
+            final ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+            Thread errReader = new Thread("shizuku-stderr") {
+                @Override
+                public void run() {
+                    drain(stderr, errBuf);
+                }
+            };
+            errReader.setDaemon(true);
+            errReader.start();
+            ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+            drain(stdout, outBuf);
+            int code = process.waitFor();
+            try {
+                errReader.join(2000);
+            } catch (InterruptedException ignored) {
+            }
+            String output = outBuf.toString("UTF-8") + errBuf.toString("UTF-8");
+            return "EXIT:" + code + "\n" + output;
         } catch (Throwable t) {
-            userService = null;
-            bound = false;
-            return "ERROR:" + t.toString();
+            record("runCommand", t);
+            return "ERROR:" + t;
         }
     }
 
@@ -227,7 +285,7 @@ public final class ShizukuBridge {
             lastError = null;
             return 1;
         } catch (Throwable t) {
-            lastError = t.toString();
+            record("openShizuku", t);
             return 0;
         }
     }

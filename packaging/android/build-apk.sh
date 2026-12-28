@@ -2,14 +2,14 @@
 # Builds the Android APK (release, signed) from scratch without Gradle:
 #
 #   Rust cdylib (cargo)  ->  librustycache.so
-#   Java bridge + AIDL   ->  classes.dex (via aidl + javac + d8)
+#   Java bridge          ->  classes.dex (via javac + d8)
 #   Shizuku API jars     ->  fetched from Maven Central (cached)
 #   resources + manifest ->  aapt2 link
 #   zipalign (16 KB)     ->  apksigner
 #
 # Requirements:
 #   - Rust with the Android target: `rustup target add aarch64-linux-android`
-#   - Android SDK with build-tools 34+ (aapt2, aidl, d8, zipalign, apksigner)
+#   - Android SDK with build-tools 34+ (aapt2, d8, zipalign, apksigner)
 #     and platforms;android-34, plus an NDK (r27+ recommended)
 #   - JDK 17 (javac / keytool)
 #   - zip, unzip, curl
@@ -84,17 +84,13 @@ for a in api provider aidl shared; do
 done
 SHIZUKU_CP="$LIBDIR/api.jar:$LIBDIR/provider.jar:$LIBDIR/aidl.jar:$LIBDIR/shared.jar"
 
-JAVA_GEN="$BUILD_DIR/java-gen"
 JAVA_CLS="$BUILD_DIR/java-classes"
 DEX_DIR="$BUILD_DIR/dex"
-rm -rf "$JAVA_GEN" "$JAVA_CLS" "$DEX_DIR"
-mkdir -p "$JAVA_GEN" "$JAVA_CLS" "$DEX_DIR"
+rm -rf "$JAVA_CLS" "$DEX_DIR"
+mkdir -p "$JAVA_CLS" "$DEX_DIR"
 
-"$BUILD_TOOLS/aidl" -I packaging/android/aidl -o "$JAVA_GEN" \
-  packaging/android/aidl/com/theggsrepo/rustycache/IUserService.aidl
-
-# javac: compile generated AIDL + the Shizuku bridge against android.jar + Shizuku jars.
-find "$JAVA_GEN" packaging/android/java -name '*.java' > "$BUILD_DIR/java-sources.txt"
+# javac: compile the Shizuku bridge against android.jar + Shizuku jars.
+find packaging/android/java -name '*.java' > "$BUILD_DIR/java-sources.txt"
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
   -bootclasspath "$ANDROID_JAR" -cp "$SHIZUKU_CP" -d "$JAVA_CLS" @"$BUILD_DIR/java-sources.txt"
 

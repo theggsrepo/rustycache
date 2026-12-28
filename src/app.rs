@@ -847,7 +847,6 @@ impl App {
             ShizukuState::NotRunning => {
                 if shizuku::ping() {
                     if shizuku::has_permission() {
-                        shizuku::bind_service();
                         self.shizuku = ShizukuState::Connecting;
                     } else {
                         self.shizuku = ShizukuState::NeedPermission;
@@ -858,14 +857,15 @@ impl App {
                 if !shizuku::ping() {
                     self.shizuku = ShizukuState::NotRunning;
                 } else if shizuku::has_permission() {
-                    shizuku::bind_service();
                     self.shizuku = ShizukuState::Connecting;
                 }
             }
             ShizukuState::Connecting => {
                 if !shizuku::ping() {
                     self.shizuku = ShizukuState::NotRunning;
-                } else if shizuku::service_ready() {
+                } else if !shizuku::has_permission() {
+                    self.shizuku = ShizukuState::NeedPermission;
+                } else {
                     match shizuku::run_command(shizuku::GRANT_COMMAND) {
                         Ok(_) => {
                             self.shizuku = ShizukuState::Connected;
@@ -1101,7 +1101,12 @@ impl App {
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v1.1.0", p().accent_bg, p().accent);
+            pill(
+                ui,
+                &format!("v{}", env!("CARGO_PKG_VERSION")),
+                p().accent_bg,
+                p().accent,
+            );
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -1328,7 +1333,7 @@ impl App {
             ShizukuState::Connecting => (
                 p().accent,
                 "Connecting to Shizuku…",
-                String::from("Starting the helper service…"),
+                String::from("Granting file access through Shizuku…"),
                 None,
             ),
             ShizukuState::Connected => (
@@ -1366,9 +1371,12 @@ impl App {
                     ui.label(bold_text(title, 15.0).color(accent));
                 });
                 ui.label(egui::RichText::new(desc).small().color(p().text));
-                if self.shizuku == ShizukuState::NotRunning {
-                    if let Some(err) = shizuku::last_error() {
-                        ui.label(egui::RichText::new(err).small().color(p().danger));
+                if matches!(
+                    self.shizuku,
+                    ShizukuState::NotRunning | ShizukuState::NeedPermission
+                ) {
+                    if let Some(diag) = shizuku::diagnose() {
+                        ui.label(egui::RichText::new(diag).small().color(p().muted));
                     }
                 }
                 if let Some((label, which)) = action {

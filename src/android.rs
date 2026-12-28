@@ -298,16 +298,38 @@ fn with_activity<R>(
     })
 }
 
+/// Picks up the Java-side diagnostic message (if any) and stores it.
+fn record_java_error(msg: Option<String>) {
+    if let Some(msg) = msg.filter(|s| !s.is_empty()) {
+        set_error(Some(msg));
+    }
+}
+
 /// True when the Shizuku service is running and reachable. On a miss this
 /// also asks the Shizuku app to hand its binder over (active pull).
 pub fn shizuku_ping() -> bool {
-    let name = JNIString::new("ping");
-    match with_activity(|env, activity| bridge_int_activity(env, activity, &name)) {
-        Ok(v) if v > 0 => {
+    let ping = JNIString::new("ping");
+    let take = JNIString::new("takeLastError");
+    let res = with_activity(
+        |env, activity| -> jni::errors::Result<(i32, Option<String>)> {
+            let v = bridge_int_activity(env, activity, &ping)?;
+            let err = if v > 0 {
+                None
+            } else {
+                bridge_string0(env, Some(activity), &take)?
+            };
+            Ok((v, err))
+        },
+    );
+    match res {
+        Ok((v, _)) if v > 0 => {
             set_error(None);
             true
         }
-        Ok(_) => false,
+        Ok((_, err)) => {
+            record_java_error(err);
+            false
+        }
         Err(e) => {
             set_error(Some(format!("ping: {e}")));
             false
@@ -318,17 +340,39 @@ pub fn shizuku_ping() -> bool {
 /// True when RustyCache is authorized in Shizuku.
 pub fn shizuku_permission() -> bool {
     let name = JNIString::new("permission");
-    attach(|env| bridge_int(env, None, &name))
-        .map(|v| v > 0)
-        .unwrap_or(false)
+    let take = JNIString::new("takeLastError");
+    let res = with_activity(
+        |env, activity| -> jni::errors::Result<(i32, Option<String>)> {
+            let v = bridge_int(env, Some(activity), &name)?;
+            let err = if v > 0 {
+                None
+            } else {
+                bridge_string0(env, Some(activity), &take)?
+            };
+            Ok((v, err))
+        },
+    );
+    match res {
+        Ok((v, _)) if v > 0 => true,
+        Ok((_, err)) => {
+            record_java_error(err);
+            false
+        }
+        Err(e) => {
+            set_error(Some(format!("permission: {e}")));
+            false
+        }
+    }
 }
 
-/// True once the Shizuku helper (user) service is connected.
-pub fn shizuku_ready() -> bool {
-    let name = JNIString::new("ready");
-    attach(|env| bridge_int(env, None, &name))
-        .map(|v| v > 0)
-        .unwrap_or(false)
+/// Human-readable connection details from the Java bridge (binder state,
+/// Shizuku API version, uid, permission, last error).
+pub fn shizuku_diagnose() -> Option<String> {
+    let name = JNIString::new("diagnose");
+    with_activity(|env, activity| bridge_string0(env, Some(activity), &name))
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty())
 }
 
 /// Asks Shizuku to show its authorization dialog for RustyCache.
@@ -336,14 +380,6 @@ pub fn shizuku_request_permission() {
     let name = JNIString::new("requestPermission");
     if let Err(e) = with_activity(|env, activity| bridge_void_activity(env, activity, &name)) {
         set_error(Some(format!("requestPermission: {e}")));
-    }
-}
-
-/// Binds the Shizuku helper service (safe to call repeatedly).
-pub fn shizuku_bind() {
-    let name = JNIString::new("bind");
-    if let Err(e) = with_activity(|env, activity| bridge_void_activity(env, activity, &name)) {
-        set_error(Some(format!("bind: {e}")));
     }
 }
 
@@ -389,12 +425,29 @@ pub fn shizuku_open_app() -> bool {
     }
 }
 
-/// Runs a shell command through Shizuku's helper service. Returns the Java
-/// result string ("EXIT:<code>\n<output>") or `None` if not connected.
+/// Runs a shell command as the shell user through Shizuku's remote-process
+/// API. Returns the Java result string ("EXIT:<code>\n<output>") or `None`
+/// if the Shizuku binder is not available.
 pub fn shizuku_run_command(cmd: &str) -> Option<String> {
     let name = JNIString::new("runCommand");
-    match attach(|env| bridge_string(env, None, &name, cmd)) {
-        Ok(v) => v,
+    let take = JNIString::new("takeLastError");
+    let res = with_activity(
+        |env, activity| -> jni::errors::Result<(Option<String>, Option<String>)> {
+            let out = bridge_string(env, Some(activity), &name, cmd)?;
+            let err = if out.is_none() {
+                bridge_string0(env, Some(activity), &take)?
+            } else {
+                None
+            };
+            Ok((out, err))
+        },
+    );
+    match res {
+        Ok((Some(v), _)) => Some(v),
+        Ok((None, err)) => {
+            record_java_error(err);
+            None
+        }
         Err(e) => {
             set_error(Some(format!("runCommand: {e}")));
             None

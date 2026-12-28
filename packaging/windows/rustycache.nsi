@@ -1,13 +1,27 @@
 ; RustyCache — Windows installer (NSIS)
-; Built by CI: makensis is run from packaging/windows/ with rustycache.exe,
-; README.md and icon.ico staged next to this script.
+; Built by CI from the repository root: rustycache.exe, README.md and
+; icon.ico are staged next to this script, and the version is passed with
+; /DVERSION=<crate version> (release.yml reads it from Cargo.toml).
+; Local build: makensis /DVERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2) packaging/windows/rustycache.nsi
 ; Output: rustycache-setup.exe
 
 !include "MUI2.nsh"
 
 !define APPNAME "RustyCache"
-!define VERSION "0.1.0"
 !define PUBLISHER "theggsrepo"
+
+; Installer version: always the crate version (never hard-coded).
+!ifndef VERSION
+    !error "VERSION not defined: pass /DVERSION=<crate version> to makensis"
+!endif
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "RustyCache"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "RustyCache Setup"
+VIAddVersionKey "CompanyName" "${PUBLISHER}"
+VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 
 Name "${APPNAME} ${VERSION}"
 OutFile "rustycache-setup.exe"

@@ -71,7 +71,13 @@ jobs:
           # Stage files next to the NSIS script
           Copy-Item target/release/rustycache.exe packaging/windows/
           Copy-Item README.md packaging/windows/
-          & "C:\Program Files (x86)\NSIS\makensis.exe" packaging/windows/rustycache.nsi
+          # Installer version comes from the crate version (Cargo.toml == tag).
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$ver" packaging/windows/rustycache.nsi
+          $info = (Get-Item packaging/windows/rustycache-setup.exe).VersionInfo
+          if ($info.ProductVersion -notlike "$ver*") {
+            throw "Installer version metadata is '$($info.ProductVersion)', expected '$ver'"
+          }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Move-Item packaging/windows/rustycache-setup.exe "dist/rustycache-setup-$env:GITHUB_REF_NAME.exe" -ErrorAction Stop
 

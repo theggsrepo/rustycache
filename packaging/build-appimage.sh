@@ -10,7 +10,7 @@
 #
 # Üzerinden yazılabilir ortam değişkenleri:
 #   BIN_NAME    ikilinin adı            (varsayılan: rustycache)
-#   VERSION     sürüm etiketi           (varsayılan: git describe ya da 0.1.0)
+#   VERSION     sürüm etiketi           (varsayılan: git etiketi ya da Cargo.toml)
 #   OUTPUT      çıktı dosyasının tam yolu
 #   ICON        kullanılacak PNG simge  (varsayılan: packaging/icon.png)
 #   LINUXDEPLOY linuxdeploy AppImage'inin yolu (yoksa betik indirir)
@@ -25,7 +25,7 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 APP_NAME="rustycache"
 BIN_NAME="${BIN_NAME:-$APP_NAME}"
-VERSION="${VERSION:-$(git -C "$PROJECT_ROOT" describe --tags --always 2>/dev/null || echo "0.1.0")}"
+VERSION="${VERSION:-$(git -C "$PROJECT_ROOT" describe --tags --exact-match 2>/dev/null || grep -m1 '^version' "$PROJECT_ROOT/Cargo.toml" | cut -d'"' -f2)}"
 ARCH="$(uname -m)"
 DESKTOP_FILE="$SCRIPT_DIR/$APP_NAME.desktop"
 ICON="${ICON:-$SCRIPT_DIR/icon.png}"

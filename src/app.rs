@@ -25,7 +25,8 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Vec2};
 
 use crate::cleaner::{self, CleanError, CleanOptions, CleanResult, DeleteMode};
-use crate::scanner::{self, ScanEvent, ScanResult};
+use crate::config::Config;
+use crate::scanner::{self, AgeFilter, ScanEvent, ScanResult};
 use crate::shizuku;
 use crate::targets::{self, Target, TargetKind};
 use crate::updater::{self, InstallOutcome, UpdateInfo};
@@ -306,6 +307,8 @@ enum ScanStatus {
 enum JobResult {
     Clean(Vec<(String, Result<CleanResult, CleanError>)>),
     Pacman(Result<std::process::ExitStatus, cleaner::PacmanCleanError>),
+    #[cfg(target_os = "freebsd")]
+    Pkg(Result<std::process::ExitStatus, cleaner::PacmanCleanError>),
 }
 
 /// State of the self-updater.
@@ -374,11 +377,16 @@ pub struct App {
     /// App logo texture (shown in the sidebar / app bar), tinted by
     /// [`Self::logo_hue`].
     logo: egui::TextureHandle,
-    /// Logo color customization: hue rotation in degrees (0 = original
-    /// colors). Chosen with the swatches in the sidebar, persisted to disk.
-    logo_hue: f32,
-    /// Manual theme: true = light, false = dark (persisted to disk).
-    theme_light: bool,
+    /// Persistent configuration (config.toml): theme, logo hue, exclude list,
+    /// default age filter and lifetime stats.
+    config: Config,
+    /// Is the "Excludes & Stats" window open?
+    prefs_open: bool,
+    /// Text input for adding a new exclude path.
+    exclude_input: String,
+    /// FreeBSD: "pkg clean" confirmation dialog open?
+    #[cfg(target_os = "freebsd")]
+    pkg_confirm_open: bool,
     /// Mobile navigation drawer open? (compact layout only)
     drawer_open: bool,
     /// Desktop sidebar visible? (toggleable with the ☰ button)
@@ -389,14 +397,14 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let (logo_hue, theme_light) = load_settings();
-        set_palette(theme_light, &cc.egui_ctx);
+        let config = Config::load();
+        set_palette(config.is_light(), &cc.egui_ctx);
         install_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx);
 
         let logo = cc.egui_ctx.load_texture(
             "rustycache-logo",
-            logo_image(logo_hue),
+            logo_image(config.logo_hue),
             egui::TextureOptions::LINEAR,
         );
 
@@ -429,8 +437,11 @@ impl App {
             summary: TEXTS.initial.to_string(),
             shared_blocked: targets::shared_storage_blocked(),
             logo,
-            logo_hue,
-            theme_light,
+            config,
+            prefs_open: false,
+            exclude_input: String::new(),
+            #[cfg(target_os = "freebsd")]
+            pkg_confirm_open: false,
             drawer_open: false,
             sidebar_open: true,
             shizuku: ShizukuState::NotRunning,
@@ -567,7 +578,8 @@ impl App {
         for s in &mut self.states {
             s.status = ScanStatus::Pending;
         }
-        self.scan_rx = Some(scanner::spawn_scan(paths));
+        let age = AgeFilter::new(self.config.min_age_days);
+        self.scan_rx = Some(scanner::spawn_scan(paths, age));
     }
 
     /// Rebuilds the target list (e.g. after Android's "All files access" was
@@ -673,6 +685,7 @@ impl App {
         let opts = CleanOptions {
             mode: self.mode,
             dry_run: self.dry_run,
+            age: AgeFilter::new(self.config.min_age_days),
         };
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
@@ -696,14 +709,47 @@ impl App {
         self.job_rx = Some(rx);
     }
 
+    /// Starts cleaning the FreeBSD pkg cache in the background (after the
+    /// confirmation dialog).
+    #[cfg(target_os = "freebsd")]
+    fn start_pkg(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let res = cleaner::clean_pkg_cache();
+            let _ = tx.send(JobResult::Pkg(res));
+        });
+        self.job_rx = Some(rx);
+    }
+
     fn poll_job(&mut self) {
         let Some(rx) = self.job_rx.take() else { return };
         match rx.try_recv() {
             Ok(JobResult::Clean(results)) => {
+                // Lifetime stats: only real (non-dry-run) deletions count.
+                let mut bytes = 0u64;
+                let mut files = 0u64;
+                let mut real_clean = false;
+                for (_, res) in &results {
+                    if let Ok(r) = res {
+                        if !r.dry_run && !r.missing {
+                            real_clean = true;
+                            bytes += r.size;
+                            files += r.deleted_files;
+                        }
+                    }
+                }
+                if real_clean {
+                    self.config.record_clean(bytes, files);
+                    let _ = self.config.save();
+                }
                 self.summary = summarize_clean(&results, self.dry_run);
             }
             Ok(JobResult::Pacman(res)) => {
                 self.summary = summarize_pacman(res);
+            }
+            #[cfg(target_os = "freebsd")]
+            Ok(JobResult::Pkg(res)) => {
+                self.summary = summarize_pkg(res);
             }
             // The job has not finished yet: put the channel back.
             Err(TryRecvError::Empty) => self.job_rx = Some(rx),
@@ -786,6 +832,9 @@ impl App {
 
         self.ui_confirm(ui.ctx());
         self.ui_help(ui.ctx());
+        self.ui_prefs(ui.ctx());
+        #[cfg(target_os = "freebsd")]
+        self.ui_pkg_confirm(ui.ctx());
     }
 
     /// Polls Shizuku on Android: running -> authorized -> helper service
@@ -990,10 +1039,11 @@ impl App {
                 // Appearance: manual Dark / Light theme and logo color.
                 ui.label(egui::RichText::new("Theme").small().color(p().muted));
                 ui.add_space(2.0);
-                if theme_toggle(ui, self.theme_light) {
-                    self.theme_light = !self.theme_light;
-                    set_palette(self.theme_light, ui.ctx());
-                    save_settings(self.logo_hue, self.theme_light);
+                let theme_light = self.config.is_light();
+                if theme_toggle(ui, theme_light) {
+                    self.config.set_theme(!theme_light);
+                    set_palette(self.config.is_light(), ui.ctx());
+                    let _ = self.config.save();
                     ui.ctx().request_repaint();
                 }
                 ui.add_space(8.0);
@@ -1002,20 +1052,56 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     for offset in LOGO_HUES {
-                        if logo_swatch(ui, offset, (self.logo_hue - offset).abs() < 1.0).clicked() {
-                            self.logo_hue = offset;
+                        if logo_swatch(ui, offset, (self.config.logo_hue - offset).abs() < 1.0)
+                            .clicked()
+                        {
+                            self.config.logo_hue = offset;
                             self.logo
                                 .set(logo_image(offset), egui::TextureOptions::LINEAR);
-                            save_settings(offset, self.theme_light);
+                            let _ = self.config.save();
                         }
                     }
                 });
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                // Lifetime stats and the persistent exclude list editor
+                // (available on desktop and inside the mobile drawer).
+                ui.label(egui::RichText::new("Stats").small().color(p().muted));
+                ui.add_space(2.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} freed · {} files",
+                        human_bytes(self.config.stats.bytes_cleaned),
+                        self.config.stats.files_cleaned
+                    ))
+                    .small()
+                    .color(p().text),
+                );
+                ui.add_space(6.0);
+                let excl_label = if self.config.exclude.is_empty() {
+                    String::from("Excludes & stats…")
+                } else {
+                    format!("Excludes ({}) & stats…", self.config.exclude.len())
+                };
+                if ui
+                    .add(
+                        egui::Button::new(egui::RichText::new(excl_label).small().color(p().text))
+                            .min_size(Vec2::new(ui.available_width(), 30.0)),
+                    )
+                    .clicked()
+                {
+                    self.prefs_open = true;
+                    if close_on_pick {
+                        self.drawer_open = false;
+                    }
+                }
             });
 
         // Footer pinned to the bottom of the sidebar.
         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
             ui.add_space(8.0);
-            pill(ui, "v1.0.2", p().accent_bg, p().accent);
+            pill(ui, "v1.1.0", p().accent_bg, p().accent);
             ui.label(
                 egui::RichText::new(format!(
                     "of {} scanned",
@@ -1447,6 +1533,36 @@ impl App {
                 }
             });
         });
+        ui.add_space(4.0);
+
+        // Age filter: only files older than the chosen age are counted and
+        // cleaned (saved as the default in config.toml).
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new("Age:").small().color(p().muted));
+            for days in [0u32, 7, 30, 90] {
+                let label = if days == 0 {
+                    String::from("All")
+                } else {
+                    format!(">{days}d")
+                };
+                let selected = self.config.min_age_days == days;
+                if choice_chip(ui, &label, selected) && !selected {
+                    self.config.min_age_days = days;
+                    let _ = self.config.save();
+                    self.start_scan();
+                }
+            }
+            if self.config.min_age_days > 0 {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "only files older than {} days",
+                        self.config.min_age_days
+                    ))
+                    .small()
+                    .color(p().muted),
+                );
+            }
+        });
         ui.add_space(6.0);
 
         // Largest scanned target, for the proportional size bars.
@@ -1864,6 +1980,17 @@ impl App {
                 {
                     self.start_pacman();
                 }
+
+                // FreeBSD pkg cache cleaning (with its own confirmation dialog).
+                #[cfg(target_os = "freebsd")]
+                if !self.busy()
+                    && ui
+                        .add_enabled(!self.busy(), egui::Button::new("Clean pkg Cache"))
+                        .on_hover_text("Runs: pkexec pkg clean -y (deletes all cached packages)")
+                        .clicked()
+                {
+                    self.pkg_confirm_open = true;
+                }
             });
         });
         }
@@ -1928,6 +2055,169 @@ impl App {
                 });
             });
         ui.add_space(2.0);
+    }
+
+    /// "Excludes & Stats" window: lifetime statistics and the persistent
+    /// exclude list (paths that are never listed, scanned or cleaned).
+    fn ui_prefs(&mut self, ctx: &egui::Context) {
+        if !self.prefs_open {
+            return;
+        }
+        let mut open = self.prefs_open;
+        egui::Window::new("Excludes & Stats")
+            .id(egui::Id::unique("prefs_window"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_size([400.0, 400.0])
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(bold_text("Lifetime stats", 15.0).color(p().accent));
+                ui.add_space(2.0);
+                egui::Grid::new("stats_grid")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("Storage freed").color(p().muted));
+                        ui.label(
+                            bold_text(human_bytes(self.config.stats.bytes_cleaned), 15.0)
+                                .color(p().text),
+                        );
+                        ui.end_row();
+                        ui.label(egui::RichText::new("Files cleaned").color(p().muted));
+                        ui.label(
+                            bold_text(self.config.stats.files_cleaned.to_string(), 15.0)
+                                .color(p().text),
+                        );
+                        ui.end_row();
+                        ui.label(egui::RichText::new("Clean runs").color(p().muted));
+                        ui.label(
+                            bold_text(self.config.stats.clean_runs.to_string(), 15.0)
+                                .color(p().text),
+                        );
+                        ui.end_row();
+                    });
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                ui.label(bold_text("Excluded paths", 15.0).color(p().accent));
+                ui.label(
+                    egui::RichText::new(
+                        "Excluded paths are never listed, scanned or cleaned. Use ~ for your home directory.",
+                    )
+                    .small()
+                    .color(p().muted),
+                );
+                ui.add_space(4.0);
+
+                let mut remove: Option<usize> = None;
+                egui::ScrollArea::vertical()
+                    .max_height(140.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        if self.config.exclude.is_empty() {
+                            ui.label(
+                                egui::RichText::new("No excluded paths.").small().color(p().muted),
+                            );
+                        }
+                        for (i, path) in self.config.exclude.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(path).monospace().small().color(p().text),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui
+                                        .add(egui::Button::new(
+                                            egui::RichText::new("Remove").small().color(p().danger),
+                                        ))
+                                        .clicked()
+                                    {
+                                        remove = Some(i);
+                                    }
+                                });
+                            });
+                        }
+                    });
+                if let Some(i) = remove {
+                    self.config.remove_exclude(i);
+                    let _ = self.config.save();
+                    self.refresh_targets();
+                }
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.exclude_input)
+                            .hint_text("~/some/cache or /path/to/cache")
+                            .desired_width((ui.available_width() - 100.0).max(120.0)),
+                    );
+                    let enter =
+                        resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ui.add(egui::Button::new("Add exclude")).clicked() || enter {
+                        if self.config.add_exclude(&self.exclude_input) {
+                            self.exclude_input.clear();
+                            let _ = self.config.save();
+                            self.refresh_targets();
+                        }
+                    }
+                });
+            });
+        self.prefs_open = open;
+    }
+
+    /// FreeBSD `pkg clean` confirmation dialog.
+    #[cfg(target_os = "freebsd")]
+    fn ui_pkg_confirm(&mut self, ctx: &egui::Context) {
+        if !self.pkg_confirm_open {
+            return;
+        }
+        let mut open = self.pkg_confirm_open;
+        let mut run = false;
+        let mut close = false;
+        egui::Window::new("Confirm pkg Clean")
+            .id(egui::Id::unique("pkg_confirm_dialog"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Run pkexec pkg clean -y to delete all cached FreeBSD packages in /var/cache/pkg?",
+                    )
+                    .color(p().text),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "Packages will be re-downloaded when next needed. This cannot be undone.",
+                    )
+                    .small()
+                    .color(p().danger),
+                );
+                ui.add_space(8.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                bold_text("Yes, Clean pkg Cache", 14.0).color(p().on_accent),
+                            )
+                            .fill(p().danger)
+                            .corner_radius(CornerRadius::same(8)),
+                        )
+                        .clicked()
+                    {
+                        run = true;
+                        close = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        self.pkg_confirm_open = open && !close;
+        if run {
+            self.start_pkg();
+        }
     }
 
     /// Deletion confirmation dialog (modal).
@@ -2444,41 +2734,20 @@ fn logo_swatch(ui: &mut egui::Ui, hue_offset: f32, selected: bool) -> egui::Resp
     })
 }
 
-/// Loads the saved appearance settings: (logo hue offset, light theme).
-fn load_settings() -> (f32, bool) {
-    let mut hue = 0.0;
-    let mut light = false;
-    if let Some(path) = targets::settings_path() {
-        if let Ok(text) = std::fs::read_to_string(path) {
-            for line in text.lines() {
-                if let Some(v) = line.strip_prefix("logo_hue=") {
-                    if let Ok(h) = v.trim().parse::<f32>() {
-                        if h.is_finite() {
-                            hue = h.rem_euclid(360.0);
-                        }
-                    }
-                } else if let Some(v) = line.strip_prefix("theme=") {
-                    light = v.trim() == "light";
-                }
-            }
-        }
-    }
-    (hue, light)
-}
-
-/// Persists the appearance settings (errors are ignored; they are cosmetic).
-fn save_settings(hue: f32, light: bool) {
-    let Some(path) = targets::settings_path() else {
-        return;
-    };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let theme = if light { "light" } else { "dark" };
-    let _ = std::fs::write(
-        &path,
-        format!("logo_hue={}\ntheme={}\n", hue.rem_euclid(360.0), theme),
-    );
+/// Small selectable chip (no count) for filter rows such as the age filter.
+fn choice_chip(ui: &mut egui::Ui, label: &str, selected: bool) -> bool {
+    let btn = egui::Button::new(egui::RichText::new(label).small().color(if selected {
+        p().accent
+    } else {
+        p().text
+    }))
+    .fill(if selected { p().accent_bg } else { p().card })
+    .stroke(Stroke::new(
+        1.0,
+        if selected { p().accent } else { p().border },
+    ))
+    .corner_radius(CornerRadius::same(9));
+    ui.add(btn).clicked()
 }
 
 /// Animated on/off toggle switch (track + sliding knob). Click toggles.
@@ -2693,5 +2962,18 @@ fn summarize_pacman(res: Result<std::process::ExitStatus, cleaner::PacmanCleanEr
             status.code().unwrap_or(-1)
         ),
         Err(e) => format!("Could not trim the pacman cache: {e}"),
+    }
+}
+
+/// Summary text for the FreeBSD pkg clean job.
+#[cfg(target_os = "freebsd")]
+fn summarize_pkg(res: Result<std::process::ExitStatus, cleaner::PacmanCleanError>) -> String {
+    match res {
+        Ok(status) if status.success() => String::from("FreeBSD pkg cache cleaned."),
+        Ok(status) => format!(
+            "pkg clean failed (exit code: {})",
+            status.code().unwrap_or(-1)
+        ),
+        Err(e) => format!("Could not clean the pkg cache: {e}"),
     }
 }

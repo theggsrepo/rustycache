@@ -8,12 +8,12 @@
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v1.0.2-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v1.1.0-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-stable-a6e3a1)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD%20%7C%20Android%20%7C%20macOS%20(beta)-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> **RustyCache v1.0.2.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
+> **RustyCache v1.1.0.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
 
 A modern dark-themed GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
 cleaning caches on Linux, Windows, FreeBSD and Android, with a **macOS beta** build. It scans in parallel on background threads,
@@ -46,23 +46,23 @@ Uninstall: append `-- --uninstall` when piping, or run `./install.sh --uninstall
 
 | Distro | Command |
 |---|---|
-| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.0.2_amd64.deb` |
-| Any Linux (AppImage) | `chmod +x rustycache-v1.0.2-x86_64.AppImage && ./rustycache-v1.0.2-x86_64.AppImage` |
-| Any Linux (tarball) | `tar xzf rustycache-1.0.2-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.1.0_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v1.1.0-x86_64.AppImage && ./rustycache-v1.1.0-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-1.1.0-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
 | Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
 
 **Installable AppImage** — register it in your application menu:
 
 ```sh
-./packaging/install-appimage.sh rustycache-v1.0.2-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh rustycache-v1.1.0-x86_64.AppImage   # menu entry + ~/.local/bin
 ./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
 ### Windows
 
-- **Installer:** run `rustycache-setup-v1.0.2.exe` — installs to Program Files, adds Start-menu
+- **Installer:** run `rustycache-setup-v1.1.0.exe` — installs to Program Files, adds Start-menu
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
-- **Portable:** unzip `rustycache-v1.0.2-windows-x86_64.zip` and run `rustycache.exe`.
+- **Portable:** unzip `rustycache-v1.1.0-windows-x86_64.zip` and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
 
 ### FreeBSD
@@ -79,7 +79,7 @@ RustyCache for Android is a NativeActivity app (ARM64, Android 7.0+), signed wit
 key for sideloading:
 
 ```sh
-adb install rustycache-1.0.2-android-arm64.apk
+adb install rustycache-1.1.0-android-arm64.apk
 # or copy the .apk to the phone and open it (allow "Install unknown apps")
 ```
 
@@ -121,17 +121,18 @@ self-updates are disabled.
 
 ## Downloads
 
-All packages are attached to the [**v1.0.2 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.0.2):
+All packages are attached to the [**v1.1.0 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.1.0):
 
 | Platform | Asset |
 |---|---|
-| Linux (Debian-like) | [`rustycache_1.0.2_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache_1.0.2_amd64.deb) |
-| Linux (any distro) | [`rustycache-v1.0.2-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-v1.0.2-x86_64.AppImage) · [`rustycache-1.0.2-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-linux-x86_64.tar.gz) |
-| Windows (installer) | [`rustycache-setup-v1.0.2.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-setup-v1.0.2.exe) |
-| Windows (portable) | [`rustycache-v1.0.2-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-v1.0.2-windows-x86_64.zip) |
-| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-freebsd-amd64.tar.gz) |
-| Android (ARM64) | [`rustycache-1.0.2-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-android-arm64.apk) |
-| macOS (beta) | [`rustycache-1.0.2-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.0.2/rustycache-1.0.2-macos-arm64.dmg) |
+| Linux (Debian-like) | [`rustycache_1.1.0_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache_1.1.0_amd64.deb) |
+| Linux (any distro) | [`rustycache-v1.1.0-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache-v1.1.0-x86_64.AppImage) · [`rustycache-1.1.0-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache-1.1.0-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v1.1.0.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache-setup-v1.1.0.exe) |
+| Windows (portable) | [`rustycache-v1.1.0-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache-v1.1.0-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache-freebsd-amd64.tar.gz) |
+| Android (ARM64) | [`rustycache-1.1.0-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache-1.1.0-android-arm64.apk) |
+| macOS (beta) | [`rustycache-1.1.0-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.0/rustycache-1.1.0-macos-arm64.dmg) |
+| Checksums | `SHA256SUMS` — SHA-256 of every release asset (verified by the built-in updater) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
 [Release builds](.github/workflows/release.yml) (FreeBSD builds in a FreeBSD VM, Android with cargo + NDK r27 + aapt2/d8/apksigner; the macOS
@@ -155,8 +156,14 @@ beta `.dmg` is built by the [macOS release](.github/workflows/macos-release.yml)
 - **Phone-friendly** — below 700 dp of width (all phones, Android) the UI switches to an app bar (☰ menu, logo, title, Scan) with a slide-in navigation drawer, tappable filter chips, stacked controls, a full-width action button and cards with truncated paths; on tablets and desktop the sidebar can still be hidden with the ☰ button.
 - **Shizuku integration (Android)** — a **Connect to Shizuku** bar starts Shizuku, asks for authorization and runs the access grant as the shell user so other apps' caches unlock without digging through Settings.
 - **Modern dark UI** — Catppuccin-inspired palette, bundled **Inter** font on every platform (Regular body, Bold headings) with egui's default glyphs as emoji fallback, the app logo in the sidebar and app bar, animated hover/selection highlights, an animated dry-run switch, size bars that grow in when a scan lands, a pulsing status dot and colored status pills.
-- **Manual Dark / Light themes** — a **Theme** switch in the sidebar/drawer swaps the whole palette between the Catppuccin-inspired dark theme and a Latte-inspired light theme (saved to `settings.txt`).
-- **Customizable logo color** — six color swatches under **Logo color** in the sidebar/drawer rotate the logo's hue; the choice is saved (`~/.config/rustycache/settings.txt`, or the app's private `files/` dir on Android) and applies everywhere the logo appears.
+- **Manual Dark / Light themes** — a **Theme** switch in the sidebar/drawer swaps the whole palette between the Catppuccin-inspired dark theme and a Latte-inspired light theme (saved to `config.toml`).
+- **Customizable logo color** — six color swatches under **Logo color** in the sidebar/drawer rotate the logo's hue; the choice is saved (`~/.config/rustycache/config.toml`, or the app's private `files/` dir on Android) and applies everywhere the logo appears.
+- **Expanded targets** — Windows `%TEMP%`/`%LOCALAPPDATA%\Temp`, GPU shader caches (D3DSCache, NVIDIA, AMD, Intel) and cache-only browser folders (Chrome, Edge, Brave, Chromium, Firefox `cache2`/`startupCache`); cross-platform dev caches (pip, uv, pnpm, yarn, go, gradle, flatpak per-app caches); Docker/Podman root caches shown as read-only size; FreeBSD `pkg clean` button with its own confirmation dialog.
+- **Age filter (`mtime`)** — **All / >7d / >30d / >90d** chips in the list: the scanner and cleaner only count and delete files modified longer ago than the threshold; newer files and the folders holding them stay. Saved as the default in `config.toml`.
+- **Structured config (`config.toml`)** — theme, logo color, persistent **exclude list**, default age filter and lifetime **stats** (bytes/files cleaned, clean runs), with automatic migration from the old `settings.txt`.
+- **Excludes & Stats window** — sidebar button (also inside the mobile drawer) opens a window to view lifetime stats, add/remove excluded paths and manage persistent excludes; excluded paths are never listed, scanned or cleaned.
+- **Headless CLI** — `--dry-run`, `--clean`, `--permanent --yes`, `--older-than <days>`, `--json`, `--help`; launches the GUI when called without flags.
+- **Checksum-verified updates** — releases ship a `SHA256SUMS` file and the updater refuses to replace or run a download whose SHA-256 does not match.
 - **Sort by size or name** — largest caches first (default), unscanned targets sink to the bottom.
 - **In-app installation guide** — the **Help** button in the top bar shows how to install RustyCache on every OS.
 - **Auto-updates** — the AppImage and Windows installer builds check GitHub Releases on launch; when a newer version exists an **Update to vX** button appears — one click downloads and installs it, no manual download.
@@ -175,6 +182,11 @@ The check is a single read-only request to `api.github.com` at startup and can f
 is fine — the app just works). Builds from a source checkout and the portable `.zip` do not
 self-update.
 
+**Checksum verification:** every release includes `SHA256SUMS` (generated in the release workflow).
+Before replacing the AppImage or launching the Windows installer, the updater downloads
+`SHA256SUMS`, finds the entry for the asset and verifies the downloaded file's SHA-256; a missing
+checksum list or a mismatch aborts the update and deletes the download.
+
 ## How it works
 
 RustyCache never deletes anything on its own — every clean goes through the same guarded pipeline:
@@ -192,14 +204,20 @@ flowchart LR
 
 ## What it scans
 
-| Group | Linux / FreeBSD | Windows | Android | Default |
+| Group | Linux / FreeBSD / macOS | Windows | Android | Default |
 |---|---|---|---|---|
 | Default caches | `~/.cache/thumbnails`, `~/.cache/paru/clone`, `~/.cache/yay` | — | own internal cache (`/data/user/0/<pkg>/cache`), own external cache (`/sdcard/Android/data/<pkg>/cache`), `DCIM/.thumbnails` | selected |
 | Tool caches (desktop) | `~/.cargo/registry/cache`, `~/.cargo/registry/src`, `~/.npm/_cacache` | same | — | selected |
+| Dev caches | `~/.cache/pip`, `~/.cache/uv`, `~/.cache/yarn`, `~/.cache/go-build`, `~/.pnpm-store`, `~/.gradle/caches`, `~/go/pkg/mod/cache/download` (macOS: `~/Library/Caches/{pip,uv,yarn,go-build,Homebrew}`) | `%LOCALAPPDATA%{pip\Cache, uv\cache, Yarn\Cache, yarn\berry\cache, pnpm\store, go-build}`, `%\.gradle\caches`, `~\.pnpm-store`, `~\go\pkg\mod\cache\download` | — | selected (only when present) |
+| Flatpak | `~/.var/app/<app-id>/cache` (one target per app) | — | — | unselected |
+| Windows temp + GPU | — | `%TEMP%`, `%LOCALAPPDATA%\Temp`, `D3DSCache`, `NVIDIA\DXCache`, `NVIDIA\GLCache`, `AMD\DxCache`, `Intel\ShaderCache` | — | selected (only when present) |
+| Browser caches | discovered under `~/.cache` | Chrome/Edge/Brave/Chromium `<User Data>/<Profile>/{Cache,Code Cache,GPUCache}`, Firefox `Profiles/*/{cache2,startupCache}` — cache folders only | — | selected |
 | Discovered caches | everything else under `~/.cache` | none | other apps' `cache` folders under `/sdcard/Android/data/*` (when readable) | unselected |
-| System (read-only) | Linux: `/var/cache/pacman/pkg` · FreeBSD: `/var/cache/pkg` | — | — | size shown only |
+| System (read-only) | Linux: `/var/cache/pacman/pkg` · FreeBSD: `/var/cache/pkg` · `/var/lib/docker`, `/var/lib/containers` (Docker/Podman root) | — | — | size shown only |
 
-Permission-denied and missing paths are skipped and counted — a scan never fails.
+Permission-denied and missing paths are skipped and counted — a scan never fails. Rootless
+Docker/Podman stores live under `~/.local/share`, which is protected and never listed or touched,
+so only the system-wide stores are shown (as read-only size).
 
 ## Usage
 
@@ -209,7 +227,60 @@ Permission-denied and missing paths are skipped and counted — a scan never fai
    - **Trash** — move to the trash (recoverable).
    - **Permanent** — delete for good (red warning, cannot be undone).
 4. Press **Clean Selected** and confirm.
-5. (Linux) Use **Trim Pacman Cache** to shrink `/var/cache/pacman/pkg` via `pkexec paccache -rk2`.
+5. Use the **Age** chips (**All / >7d / >30d / >90d**) to only count and clean files older than the chosen age; newer files are left untouched.
+6. (Linux) Use **Trim Pacman Cache** to shrink `/var/cache/pacman/pkg` via `pkexec paccache -rk2`.
+7. (FreeBSD) Use **Clean pkg Cache** — asks for confirmation, then runs `pkexec pkg clean -y` for `/var/cache/pkg`.
+8. Open **Excludes & stats…** in the sidebar (or the mobile drawer) to view lifetime stats and manage the persistent exclude list.
+
+## Command-line interface
+
+Running `rustycache` with any option uses the headless CLI instead of the GUI (same targets, scanner,
+cleaner and safety guards):
+
+```sh
+rustycache --dry-run                          # preview (default): delete nothing
+rustycache --dry-run --older-than 30 --json   # machine-readable JSON, files older than 30 days
+rustycache --clean                            # really delete — moves matching files to the trash
+rustycache --clean --permanent --yes          # permanent delete (must be explicit)
+rustycache --help
+```
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Preview only — scan and report, delete nothing. Wins over `--clean`; also the default when no `--clean` is given. |
+| `--clean` | Delete matching files. Trash by default (Windows Recycle Bin / freedesktop / macOS Trash); on Android permanent. |
+| `--permanent` | Delete permanently instead of trashing — requires `--clean` **and** `--yes`. |
+| `--yes` | Confirms permanent deletion. |
+| `--older-than <days>` | Only include files older than `days` days (mtime); `0` = all. Defaults to `min_age_days` from `config.toml`. |
+| `--json` | Print JSON (`mode`, `dry_run`, `older_than_days`, `targets[]`, `totals`). |
+| `-h`, `--help` | Usage text. |
+
+Real CLI cleans also update the lifetime stats. On Windows the release build attaches to the parent
+console so CLI output works from a terminal.
+
+## Configuration (`config.toml`)
+
+Stored at `~/.config/rustycache/config.toml` (Linux/FreeBSD; `%APPDATA%\rustycache\config.toml` on
+Windows, `~/Library/Application Support/rustycache/config.toml` on macOS, `files/config.toml` in the
+app's private dir on Android):
+
+```toml
+theme = "dark"            # "dark" or "light"
+logo_hue = 0.0            # logo color rotation in degrees
+min_age_days = 0          # default age filter (0 = all files)
+exclude = ["~/important-cache", "/mnt/big/do-not-touch"]   # persistent excludes
+
+[stats]                   # lifetime stats (updated by real GUI and CLI cleans)
+bytes_cleaned = 0
+files_cleaned = 0
+clean_runs = 0
+```
+
+- **Backwards compatibility:** if `config.toml` is missing but the legacy `settings.txt`
+  (`logo_hue=…`, `theme=…`) exists next to it, it is migrated automatically on first launch.
+- **Excludes:** paths in `exclude` (leading `~` expanded to the home directory) are never listed,
+  scanned or cleaned — they are filtered out of the target list and the cleaner refuses them as
+  roots (`RootProtected`), just like `~/.claude`, `~/.config` and `~/.local/share`.
 
 ## Building from source
 
@@ -260,8 +331,22 @@ export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.0.12077973"
 adb install dist/rustycache-*-android-arm64.apk
 ```
 
-The script signs the release APK with `~/.android/debug.keystore` (created automatically) unless
-`ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD` point at a real release keystore.
+### Android release signing
+
+The script signs the release APK with `~/.android/debug.keystore` (created automatically) unless a
+real release keystore is provided through environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `ANDROID_KEYSTORE` | Path to the signing keystore (`.jks` / `.keystore`) |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore (and key) password |
+| `ANDROID_TARGET` | Rust target triple (default `aarch64-linux-android`) |
+| `ANDROID_BUILD_TOOLS` / `ANDROID_PLATFORM_JAR` | Optional overrides for SDK paths |
+
+The release workflow reads two optional repository secrets:
+`ANDROID_KEYSTORE_BASE64` (base64-encoded keystore) and `ANDROID_KEYSTORE_PASSWORD`; when they are
+not set it falls back to the debug keystore. **No secrets or keystores are committed to the
+repository** — configure them under Settings → Secrets and variables → Actions.
 
 ### Packaging scripts
 
@@ -282,7 +367,9 @@ The script signs the release APK with `~/.android/debug.keystore` (created autom
 src/
   lib.rs         library crate: shared code + desktop entry
   main.rs        desktop binary (calls rustycache::run)
-  app.rs         egui UI: theme/fonts, logo, sidebar + mobile drawer, animations, cards, dialogs
+  app.rs         egui UI: theme/fonts, logo, sidebar + mobile drawer, age filter, excludes/stats, cards, dialogs
+  cli.rs         headless CLI (--dry-run/--clean/--older-than/--json)
+  config.rs      config.toml (theme, logo, excludes, age, lifetime stats) + settings.txt migration
   scanner.rs     parallel size/file scanner (std::thread + mpsc + walkdir)
   cleaner.rs     trash/permanent deletion, safety guards, paccache wrapper
   targets.rs     per-OS cache target definitions (Linux, Windows, FreeBSD, Android)

@@ -129,6 +129,21 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK/ndk/27.0.12077973" >> "$GITHUB_ENV"
           command -v zip >/dev/null || sudo apt-get install -y zip unzip
 
+      - name: Configure release keystore (optional)
+        # Uses the debug keystore when no repository secrets are configured.
+        # Set ANDROID_KEYSTORE_BASE64 (base64 of the .jks/.keystore) and
+        # ANDROID_KEYSTORE_PASSWORD as repository secrets for a real release
+        # signature — no secrets are stored in the repository.
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+          fi
+
       - name: Build APK
         run: ./packaging/android/build-apk.sh
 
@@ -149,6 +164,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd dist
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS' ! -name '*.idsig' -printf '%f\n' \
+            | sort | xargs -r sha256sum > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@v2

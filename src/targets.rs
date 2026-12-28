@@ -258,20 +258,6 @@ pub fn open_shared_storage_settings() -> bool {
     }
 }
 
-/// Küçük yerel ayar dosyasının yolu (logo rengi vb.). Android'de uygulamanın
-/// özel `files/` dizininde, masaüstünde kullanıcı yapılandırma dizininde
-/// (`~/.config/rustycache/settings.txt`) tutulur.
-pub fn settings_path() -> Option<PathBuf> {
-    #[cfg(target_os = "android")]
-    {
-        home_dir().map(|d| d.join("files").join("settings.txt"))
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        dirs::config_dir().map(|d| d.join("rustycache").join("settings.txt"))
-    }
-}
-
 /// Ev dizini (platforma özgü, bkz. [`home_dir`]).
 fn home() -> PathBuf {
     home_dir().expect("ev dizini bulunamadı (HOME ayarlı mı?)")
@@ -350,6 +336,7 @@ pub fn discover_unselected_cache_targets() -> Vec<Target> {
             return Vec::new();
         };
         let selected = default_selected_paths();
+        let user_excludes = crate::config::Config::load().exclude_paths();
 
         let mut targets = Vec::new();
         let entries = match std::fs::read_dir(&cache_dir) {
@@ -363,6 +350,9 @@ pub fn discover_unselected_cache_targets() -> Vec<Target> {
                 continue;
             }
             if is_excluded(&path) {
+                continue;
+            }
+            if is_user_excluded(&path, &user_excludes) {
                 continue;
             }
             if selected.iter().any(|sel| is_related(&path, sel)) {
@@ -379,6 +369,185 @@ pub fn discover_unselected_cache_targets() -> Vec<Target> {
     }
 }
 
+/// Adds a target only when the directory exists on disk (keeps the list free
+/// of optional caches that are not present on this machine).
+#[cfg(not(target_os = "android"))]
+fn push_existing(out: &mut Vec<Target>, path: PathBuf, kind: TargetKind) {
+    if path.is_dir() {
+        out.push(Target { path, kind });
+    }
+}
+
+/// Expands a path pattern whose components may contain `*` (one directory
+/// level wildcard, e.g. `Mozilla/Firefox/Profiles/*/cache2`).
+#[cfg(not(unix))]
+fn expand_wildcard(pattern: &Path) -> Vec<PathBuf> {
+    let mut current = vec![PathBuf::new()];
+    for comp in pattern.components() {
+        let part = comp.as_os_str();
+        if part == "*" {
+            let mut next = Vec::new();
+            for base in current {
+                if let Ok(entries) = std::fs::read_dir(&base) {
+                    let mut dirs: Vec<PathBuf> = entries
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.is_dir())
+                        .collect();
+                    dirs.sort();
+                    next.extend(dirs);
+                }
+            }
+            current = next;
+        } else {
+            current = current.iter().map(|base| base.join(part)).collect();
+        }
+    }
+    current
+}
+
+/// Adds the cache-only folders of a Chromium-style browser profile
+/// (`User Data/<Profile>/Cache`, `Code Cache`, `GPUCache`). Profile data such
+/// as cookies, history and bookmarks is never touched.
+#[cfg(not(unix))]
+fn push_chromium_caches(out: &mut Vec<Target>, user_data: &Path, kind: TargetKind) {
+    let Ok(entries) = std::fs::read_dir(user_data) else {
+        return;
+    };
+    let mut profiles: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    profiles.sort();
+    for profile in profiles {
+        for rel in ["Cache", "Code Cache", "GPUCache"] {
+            push_existing(out, profile.join(rel), kind);
+        }
+    }
+}
+
+/// Extra developer / tool / platform caches (added only when they exist).
+#[cfg(all(unix, not(target_os = "android")))]
+fn extra_targets() -> Vec<Target> {
+    let mut out = Vec::new();
+    let home = home();
+    // Cross-platform dev caches (regenerable).
+    for rel in [
+        ".cache/pip",
+        ".cache/uv",
+        ".cache/yarn",
+        ".cache/go-build",
+        ".cache/node-gyp",
+        ".cache/pnpm",
+        ".gradle/caches",
+        ".pnpm-store",
+        "go/pkg/mod/cache/download",
+    ] {
+        push_existing(&mut out, home.join(rel), TargetKind::DefaultSelected);
+    }
+    // Flatpak per-app caches: ~/.var/app/<app-id>/cache (unselected, one per app).
+    if let Ok(entries) = std::fs::read_dir(home.join(".var/app")) {
+        let mut caches: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path().join("cache"))
+            .filter(|p| p.is_dir())
+            .collect();
+        caches.sort();
+        for cache in caches {
+            out.push(Target {
+                path: cache,
+                kind: TargetKind::DefaultUnselected,
+            });
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let lib_caches = home.join("Library/Caches");
+        for rel in ["pip", "uv", "yarn", "go-build", "Homebrew"] {
+            push_existing(&mut out, lib_caches.join(rel), TargetKind::DefaultSelected);
+        }
+        push_existing(
+            &mut out,
+            home.join("Library/Developer/Xcode/DerivedData"),
+            TargetKind::DefaultUnselected,
+        );
+    }
+    // Docker / Podman root caches: size shown only (read-only; rootless stores
+    // live under ~/.local/share which is protected and never touched).
+    for sys in ["/var/lib/docker", "/var/lib/containers"] {
+        push_existing(&mut out, PathBuf::from(sys), TargetKind::SizeOnly);
+    }
+    out
+}
+
+/// Extra Windows caches (added only when they exist).
+#[cfg(not(unix))]
+fn extra_targets() -> Vec<Target> {
+    let mut out = Vec::new();
+    let home = home();
+    // Temp folders (user temp and %LOCALAPPDATA%\Temp).
+    push_existing(&mut out, std::env::temp_dir(), TargetKind::DefaultSelected);
+    if let Some(local) = dirs::cache_dir() {
+        push_existing(&mut out, local.join("Temp"), TargetKind::DefaultSelected);
+        // GPU shader caches.
+        for rel in [
+            "D3DSCache",
+            "NVIDIA/DXCache",
+            "NVIDIA/GLCache",
+            "NVIDIA Corporation/DXCache",
+            "AMD/DxCache",
+            "Intel/ShaderCache",
+        ] {
+            push_existing(&mut out, local.join(rel), TargetKind::DefaultSelected);
+        }
+        // Browser cache-only folders (never cookies / history / passwords).
+        for browser in [
+            "Google/Chrome/User Data",
+            "Microsoft/Edge/User Data",
+            "BraveSoftware/Brave-Browser/User Data",
+            "Chromium/User Data",
+        ] {
+            push_chromium_caches(&mut out, &local.join(browser), TargetKind::DefaultSelected);
+        }
+        for pattern in [
+            "Mozilla/Firefox/Profiles/*/cache2",
+            "Mozilla/Firefox/Profiles/*/startupCache",
+        ] {
+            for p in expand_wildcard(&local.join(pattern)) {
+                push_existing(&mut out, p, TargetKind::DefaultSelected);
+            }
+        }
+        // Dev tool caches.
+        for rel in [
+            "pip/Cache",
+            "uv/cache",
+            "Yarn/Cache",
+            "yarn/berry/cache",
+            "pnpm/store",
+            "pnpm-cache",
+            "go-build",
+        ] {
+            push_existing(&mut out, local.join(rel), TargetKind::DefaultSelected);
+        }
+    }
+    for rel in [".gradle/caches", ".pnpm-store", "go/pkg/mod/cache/download"] {
+        push_existing(&mut out, home.join(rel), TargetKind::DefaultSelected);
+    }
+    out
+}
+
+/// Android: no extra desktop/dev targets.
+#[cfg(target_os = "android")]
+fn extra_targets() -> Vec<Target> {
+    Vec::new()
+}
+
+/// True when `path` is covered by the persistent user exclude list.
+fn is_user_excluded(path: &Path, excludes: &[PathBuf]) -> bool {
+    excludes.iter().any(|ex| path.starts_with(ex))
+}
+
 /// Tüm hedefleri toplar: varsayılan seçililer + keşfedilen `~/.cache`
 /// alt klasörleri + yalnızca boyut gösterilen sistem hedefi.
 ///
@@ -391,8 +560,9 @@ pub fn collect_targets() -> Vec<Target> {
             path,
             kind: TargetKind::DefaultSelected,
         })
-        .chain(discover_unselected_cache_targets())
         .collect();
+    targets.extend(extra_targets());
+    targets.extend(discover_unselected_cache_targets());
 
     // pacman paket önbelleği yalnızca Linux'ta listelenir.
     #[cfg(target_os = "linux")]
@@ -408,8 +578,29 @@ pub fn collect_targets() -> Vec<Target> {
         kind: TargetKind::SizeOnly,
     });
 
+    // Hard-excluded paths are never listed, even if added by mistake.
     targets.retain(|t| !is_excluded(&t.path));
-    targets
+    // Persistent user excludes from config.toml.
+    let user_excludes = crate::config::Config::load().exclude_paths();
+    targets.retain(|t| !is_user_excluded(&t.path, &user_excludes));
+
+    // Remove nested / duplicate targets, keeping the first (higher-priority)
+    // entry so sizes are never counted twice.
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut deduped: Vec<Target> = Vec::with_capacity(targets.len());
+        for t in targets {
+            if deduped.iter().any(|k| is_related(&k.path, &t.path)) {
+                continue;
+            }
+            deduped.push(t);
+        }
+        deduped
+    }
+    #[cfg(target_os = "android")]
+    {
+        targets
+    }
 }
 
 #[cfg(test)]

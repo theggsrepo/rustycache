@@ -8,6 +8,8 @@
 pub mod android;
 pub mod app;
 pub mod cleaner;
+pub mod cli;
+pub mod config;
 pub mod scanner;
 pub mod shizuku;
 pub mod targets;

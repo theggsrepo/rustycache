@@ -21,8 +21,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
+use std::time::SystemTime;
 
 use walkdir::WalkDir;
+
+use crate::scanner::{AgeFilter, metadata_matches_age};
 
 /// Pacman paket önbelleği; genel [`clean`] ile silinemez,
 /// yalnızca [`clean_pacman_pkg_cache`] üzerinden yönetilir.
@@ -44,6 +47,9 @@ pub struct CleanOptions {
     pub mode: DeleteMode,
     /// `true` ise (varsayılan) hiçbir şey silinmez, yalnızca ölçüm yapılır.
     pub dry_run: bool,
+    /// Optional minimum-age filter (by file mtime). Only files older than the
+    /// filter are counted and deleted; newer files are left untouched.
+    pub age: AgeFilter,
 }
 
 impl Default for CleanOptions {
@@ -51,6 +57,7 @@ impl Default for CleanOptions {
         Self {
             mode: DeleteMode::Trash,
             dry_run: true,
+            age: AgeFilter::ALL,
         }
     }
 }
@@ -174,40 +181,48 @@ pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError
 
     // 3) Ölçüm / dry-run.
     if opts.dry_run {
-        gather_stats(&canonical, &mut res);
+        gather_stats(&canonical, &mut res, opts.age);
         return Ok(res);
     }
 
     #[cfg(not(target_os = "android"))]
     match mode {
         DeleteMode::Trash => {
-            // Boyutu bildirmek için önce ölç; silme tek hamlede yapılır.
-            gather_stats(&canonical, &mut res);
-            match trash::delete(&canonical) {
-                Ok(()) => {
-                    // Tek işlemde tüm ağaç taşındı: sayaçları ölçüme eşitle
-                    // (+1: kökün kendisi).
-                    res.deleted_files = res.files;
-                    res.deleted_dirs = res.dirs + 1;
-                }
-                Err(_) => {
-                    res.errors += 1;
+            if opts.age.is_active() {
+                // Age filter: the whole tree cannot be moved to the trash at
+                // once; matching files are trashed individually and the
+                // directories are removed only when they become empty.
+                trash_filtered(&canonical, &mut res, opts.age);
+            } else {
+                // Boyutu bildirmek için önce ölç; silme tek hamlede yapılır.
+                gather_stats(&canonical, &mut res, opts.age);
+                match trash::delete(&canonical) {
+                    Ok(()) => {
+                        // Tek işlemde tüm ağaç taşındı: sayaçları ölçüme eşitle
+                        // (+1: kökün kendisi).
+                        res.deleted_files = res.files;
+                        res.deleted_dirs = res.dirs + 1;
+                    }
+                    Err(_) => {
+                        res.errors += 1;
+                    }
                 }
             }
         }
         DeleteMode::Permanent => {
-            delete_permanently(&canonical, &mut res);
+            delete_permanently(&canonical, &mut res, opts.age);
         }
     }
     #[cfg(target_os = "android")]
-    delete_permanently(&canonical, &mut res);
+    delete_permanently(&canonical, &mut res, opts.age);
 
     Ok(res)
 }
 
 /// Yürüyüşle boyut/dosya sayısı toplar; kök dışına taşan girdileri sayar
 /// ve asla işlemez. `follow_links(false)`: sembolik bağ dizinlerine inilmez.
-fn gather_stats(canonical: &Path, res: &mut CleanResult) {
+fn gather_stats(canonical: &Path, res: &mut CleanResult, age: AgeFilter) {
+    let now = SystemTime::now();
     for entry in WalkDir::new(canonical).follow_links(false) {
         match entry {
             Ok(e) => {
@@ -223,8 +238,15 @@ fn gather_stats(canonical: &Path, res: &mut CleanResult) {
                         res.dirs += 1;
                     }
                 } else if ft.is_file() {
-                    res.files += 1;
-                    res.size += e.metadata().map(|m| m.len()).unwrap_or(0);
+                    match e.metadata() {
+                        Ok(md) => {
+                            if metadata_matches_age(&md, age, now) {
+                                res.files += 1;
+                                res.size += md.len();
+                            }
+                        }
+                        Err(_) => res.errors += 1,
+                    }
                 }
             }
             Err(err) => record_walk_error(res, &err),
@@ -234,8 +256,9 @@ fn gather_stats(canonical: &Path, res: &mut CleanResult) {
 
 /// Kalıcı silme: önce dosyalar (yürüyüş sırasında), sonra dizinler
 /// (derinliğin tersine: önce çocuklar). Her hata sayılır, atlanır.
-fn delete_permanently(canonical: &Path, res: &mut CleanResult) {
+fn delete_permanently(canonical: &Path, res: &mut CleanResult, age: AgeFilter) {
     let mut dirs: Vec<PathBuf> = Vec::new();
+    let now = SystemTime::now();
 
     for entry in WalkDir::new(canonical).follow_links(false) {
         match entry {
@@ -251,8 +274,20 @@ fn delete_permanently(canonical: &Path, res: &mut CleanResult) {
                 } else {
                     // Normal dosya VEYA sembolik bağ: remove_file yalnızca
                     // bağın kendisini kaldırır, hedefe dokunmaz.
+                    let md = match e.metadata() {
+                        Ok(md) => md,
+                        Err(err) => {
+                            record_walk_error(res, &err);
+                            continue;
+                        }
+                    };
+                    if !metadata_matches_age(&md, age, now) {
+                        // Too new for the age filter: leave it (and its
+                        // parent directories) untouched.
+                        continue;
+                    }
                     res.files += 1;
-                    res.size += e.metadata().map(|m| m.len()).unwrap_or(0);
+                    res.size += md.len();
                     match fs::remove_file(p) {
                         Ok(()) => res.deleted_files += 1,
                         Err(err) => record_io_error(res, &err),
@@ -266,6 +301,61 @@ fn delete_permanently(canonical: &Path, res: &mut CleanResult) {
     for dir in dirs.iter().rev() {
         match fs::remove_dir(dir) {
             Ok(()) => res.deleted_dirs += 1,
+            // Non-empty means newer files were kept by the age filter (or a
+            // file could not be deleted): not an error.
+            Err(err) if err.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+            Err(err) => record_io_error(res, &err),
+        }
+    }
+}
+
+/// Trash-mode deletion with an age filter: every matching file is moved to
+/// the trash individually and directories are removed only when empty.
+#[cfg(not(target_os = "android"))]
+fn trash_filtered(canonical: &Path, res: &mut CleanResult, age: AgeFilter) {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let now = SystemTime::now();
+
+    for entry in WalkDir::new(canonical).follow_links(false) {
+        match entry {
+            Ok(e) => {
+                let p = e.path();
+                if !is_within(canonical, p) {
+                    res.errors += 1;
+                    continue;
+                }
+                if e.file_type().is_dir() {
+                    if e.depth() > 0 {
+                        dirs.push(p.to_path_buf());
+                    }
+                } else {
+                    let md = match e.metadata() {
+                        Ok(md) => md,
+                        Err(err) => {
+                            record_walk_error(res, &err);
+                            continue;
+                        }
+                    };
+                    if !metadata_matches_age(&md, age, now) {
+                        continue;
+                    }
+                    res.files += 1;
+                    res.size += md.len();
+                    match trash::delete(p) {
+                        Ok(()) => res.deleted_files += 1,
+                        Err(_) => res.errors += 1,
+                    }
+                }
+            }
+            Err(err) => record_walk_error(res, &err),
+        }
+    }
+
+    dirs.push(canonical.to_path_buf());
+    for dir in dirs.iter().rev() {
+        match fs::remove_dir(dir) {
+            Ok(()) => res.deleted_dirs += 1,
+            Err(err) if err.kind() == io::ErrorKind::DirectoryNotEmpty => {}
             Err(err) => record_io_error(res, &err),
         }
     }
@@ -290,6 +380,15 @@ fn ensure_not_protected(canonical: &Path) -> Result<(), CleanError> {
     if canonical.starts_with(PACMAN_PKG_CACHE) {
         // pacman önbelleği yalnızca paccache ile yönetilir.
         return protected(canonical);
+    }
+
+    // Persistent user exclude list from config.toml: excluded paths (and
+    // anything below them) are never cleaned, even if passed by mistake.
+    for ex in crate::config::Config::load().exclude_paths() {
+        let ex = fs::canonicalize(&ex).unwrap_or(ex);
+        if canonical.starts_with(&ex) {
+            return protected(canonical);
+        }
     }
 
     if let Some(home) = crate::targets::home_dir() {
@@ -357,7 +456,25 @@ pub fn clean_pacman_pkg_cache() -> Result<ExitStatus, PacmanCleanError> {
         .map_err(PacmanCleanError::Spawn)
 }
 
-/// `paccache`/`pkexec` temizlemesiyle ilgili hatalar.
+/// FreeBSD: `/var/cache/pkg` önbelleğini `pkexec pkg clean -y` ile temizler.
+///
+/// Yalnızca `pkg` VE `pkexec` PATH üzerinde mevcutsa çalışır; paket
+/// önbelleğinin kendisine [`clean`] uygulanamaz (boyut gösterilir), tek giriş
+/// yolu bu fonksiyondur. Çağıran taraf (GUI/CLI) kullanıcıdan onay almalıdır.
+#[cfg(target_os = "freebsd")]
+pub fn clean_pkg_cache() -> Result<ExitStatus, PacmanCleanError> {
+    for tool in ["pkg", "pkexec"] {
+        if find_in_path(tool).is_none() {
+            return Err(PacmanCleanError::MissingTool { tool });
+        }
+    }
+    Command::new("pkexec")
+        .args(["pkg", "clean", "-y"])
+        .status()
+        .map_err(PacmanCleanError::Spawn)
+}
+
+/// `paccache`/`pkexec` (ve FreeBSD `pkg clean`) temizlemesiyle ilgili hatalar.
 #[derive(Debug)]
 pub enum PacmanCleanError {
     /// Gerekli araç PATH'te bulunamadı; hiçbir komut çalıştırılmadı.
@@ -461,6 +578,7 @@ mod tests {
         let opts = CleanOptions {
             mode: DeleteMode::Permanent,
             dry_run: false,
+            age: AgeFilter::ALL,
         };
         let res = clean(&dir, &opts).unwrap();
 
@@ -543,5 +661,83 @@ mod tests {
         // Linux'ta sh neredeyse her zaman PATH'tedir.
         assert!(find_in_path("sh").is_some());
         assert!(find_in_path("boyle-bir-araç-kesinlikle-yok-4711").is_none());
+    }
+
+    fn set_mtime_days_ago(path: &Path, days: u64) {
+        let mtime = SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+        let f = fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.set_times(std::fs::FileTimes::new().set_modified(mtime))
+            .unwrap();
+    }
+
+    #[test]
+    fn age_filter_dry_run_counts_only_old_files() {
+        let dir = temp_target("agedry");
+        let old = dir.join("old.bin");
+        let fresh = dir.join("fresh.bin");
+        fs::write(&old, vec![0u8; 2000]).unwrap();
+        fs::write(&fresh, vec![0u8; 2000]).unwrap();
+        set_mtime_days_ago(&old, 40);
+
+        let opts = CleanOptions {
+            mode: DeleteMode::Permanent,
+            dry_run: true,
+            age: AgeFilter::new(30),
+        };
+        let res = clean(&dir, &opts).unwrap();
+        assert_eq!(res.files, 1);
+        assert!(res.size >= 2000 && res.size < 4000);
+        assert_eq!(res.deleted_files, 0);
+
+        // No filter: both files counted.
+        let all = clean(&dir, &CleanOptions::default()).unwrap();
+        assert_eq!(all.files, 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn age_filter_permanent_delete_keeps_newer_files() {
+        let dir = temp_target("ageperm");
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        let old = dir.join("sub/old.bin");
+        let fresh = dir.join("sub/fresh.bin");
+        fs::write(&old, b"old data").unwrap();
+        fs::write(&fresh, b"fresh data").unwrap();
+        set_mtime_days_ago(&old, 100);
+
+        let opts = CleanOptions {
+            mode: DeleteMode::Permanent,
+            dry_run: false,
+            age: AgeFilter::new(90),
+        };
+        let res = clean(&dir, &opts).unwrap();
+        assert_eq!(res.deleted_files, 1);
+        assert_eq!(res.errors, 0, "non-empty dirs must not count as errors");
+        assert!(!old.exists());
+        assert!(fresh.exists(), "newer file must survive the age filter");
+        assert!(dir.exists(), "directory holding newer files must stay");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn age_filter_permanent_delete_removes_all_when_all_old() {
+        let dir = temp_target("ageall");
+        let f = dir.join("old.bin");
+        fs::write(&f, b"old").unwrap();
+        set_mtime_days_ago(&f, 10);
+
+        let opts = CleanOptions {
+            mode: DeleteMode::Permanent,
+            dry_run: false,
+            age: AgeFilter::new(7),
+        };
+        let res = clean(&dir, &opts).unwrap();
+        assert_eq!(res.deleted_files, 1);
+        assert_eq!(res.errors, 0);
+        assert!(!dir.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

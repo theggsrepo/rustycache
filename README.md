@@ -8,12 +8,12 @@
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v1.1.7-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v1.1.8-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-stable-a6e3a1)](https://github.com/theggsrepo/rustycache/releases)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD%20%7C%20Android%20%7C%20macOS%20(beta)-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> **RustyCache v1.1.7.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
+> **RustyCache v1.1.8.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
 
 A modern dark-themed GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
 cleaning caches on Linux, Windows, FreeBSD and Android, with a **macOS beta** build. It scans in parallel on background threads,
@@ -57,29 +57,42 @@ curl -fsSL .../install.sh | bash -s -- --uninstall  # remove all versions, lefto
 ```
 
 Options: `--appimage`, `--binary`, `--source`, `--uninstall`, `--help`. The installer prints the
-release version it installs (`RustyCache 1.1.7 installer …`) and aborts on a checksum mismatch.
+release version it installs (`RustyCache 1.1.8 installer …`) and aborts on a checksum mismatch.
 
 ### Linux
 
 | Distro | Command |
 |---|---|
-| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.1.7_amd64.deb` |
-| Any Linux (AppImage) | `chmod +x rustycache-v1.1.7-x86_64.AppImage && ./rustycache-v1.1.7-x86_64.AppImage` |
-| Any Linux (tarball) | `tar xzf rustycache-1.1.7-linux-x86_64.tar.gz && sudo cp stage/rustycache /usr/local/bin/` |
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.1.8_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v1.1.8-x86_64.AppImage && ./rustycache-v1.1.8-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-1.1.8-linux-x86_64.tar.gz` then install `stage/rustycache` + `stage/rustycache.png` + `stage/rustycache.desktop` (see below) |
 | Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
+
+**Tarball install with logo and menu shortcut** — the archive contains the binary, `README.md`,
+the logo (`rustycache.png`) and a desktop entry (`rustycache.desktop`):
+
+```sh
+tar xzf rustycache-1.1.8-linux-x86_64.tar.gz
+sudo cp stage/rustycache /usr/local/bin/
+sudo cp stage/rustycache.png /usr/share/icons/hicolor/256x256/apps/
+sudo cp stage/rustycache.desktop /usr/share/applications/
+```
+
+The desktop entry has `Exec=rustycache` (found on `PATH`) and `Icon=rustycache`. The running
+window also embeds the logo as its taskbar/dock icon, so it shows even when run directly.
 
 **Installable AppImage** — register it in your application menu:
 
 ```sh
-./packaging/install-appimage.sh rustycache-v1.1.7-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh rustycache-v1.1.8-x86_64.AppImage   # menu entry + ~/.local/bin
 ./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
 ### Windows
 
-- **Installer:** run `rustycache-setup-v1.1.7.exe` — installs to Program Files, adds Start-menu
+- **Installer:** run `rustycache-setup-v1.1.8.exe` — installs to Program Files, adds Start-menu
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
-- **Portable:** unzip `rustycache-v1.1.7-windows-x86_64.zip` and run `rustycache.exe`.
+- **Portable:** unzip `rustycache-v1.1.8-windows-x86_64.zip` (contains `rustycache.exe`, `README.md` and `icon.ico`) and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
 - Windows builds link the C runtime statically — no Visual C++ Redistributable / `VCRUNTIME140.dll`
   is needed. CI verifies this on every build (`packaging/windows/check-crt-static.py`).
@@ -91,8 +104,13 @@ release version it installs (`RustyCache 1.1.7 installer …`) and aborts on a c
 ```sh
 tar xzf rustycache-freebsd-amd64.tar.gz
 sudo cp rustycache /usr/local/bin/
+sudo cp rustycache.png /usr/local/share/icons/hicolor/256x256/apps/
+sudo cp rustycache.desktop /usr/local/share/applications/
 rustycache
 ```
+
+The archive ships the logo and desktop entry alongside the binary, and the window carries the
+logo as its taskbar icon.
 
 ### Android
 
@@ -100,7 +118,7 @@ RustyCache for Android is a NativeActivity app (ARM64, Android 7.0+), signed wit
 key for sideloading:
 
 ```sh
-adb install rustycache-1.1.7-android-arm64.apk
+adb install rustycache-1.1.8-android-arm64.apk
 # or copy the .apk to the phone and open it (allow "Install unknown apps")
 ```
 
@@ -146,17 +164,17 @@ self-updates are disabled.
 
 ## Downloads
 
-All packages are attached to the [**v1.1.7 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.1.7):
+All packages are attached to the [**v1.1.8 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.1.8):
 
 | Platform | Asset |
 |---|---|
-| Linux (Debian-like) | [`rustycache_1.1.7_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache_1.1.7_amd64.deb) |
-| Linux (any distro) | [`rustycache-v1.1.7-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache-v1.1.7-x86_64.AppImage) · [`rustycache-1.1.7-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache-1.1.7-linux-x86_64.tar.gz) |
-| Windows (installer) | [`rustycache-setup-v1.1.7.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache-setup-v1.1.7.exe) |
-| Windows (portable) | [`rustycache-v1.1.7-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache-v1.1.7-windows-x86_64.zip) |
-| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache-freebsd-amd64.tar.gz) |
-| Android (ARM64) | [`rustycache-1.1.7-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache-1.1.7-android-arm64.apk) |
-| macOS (beta) | [`rustycache-1.1.7-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.7/rustycache-1.1.7-macos-arm64.dmg) |
+| Linux (Debian-like) | [`rustycache_1.1.8_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache_1.1.8_amd64.deb) |
+| Linux (any distro) | [`rustycache-v1.1.8-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-v1.1.8-x86_64.AppImage) · [`rustycache-1.1.8-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-1.1.8-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v1.1.8.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-setup-v1.1.8.exe) |
+| Windows (portable) | [`rustycache-v1.1.8-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-v1.1.8-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-freebsd-amd64.tar.gz) |
+| Android (ARM64) | [`rustycache-1.1.8-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-1.1.8-android-arm64.apk) |
+| macOS (beta) | [`rustycache-1.1.8-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-1.1.8-macos-arm64.dmg) |
 | Checksums | `SHA256SUMS` — SHA-256 of every release asset (verified by the built-in updater) |
 
 Every tag (`v*`) triggers a fresh build of all packages via

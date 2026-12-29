@@ -21,12 +21,26 @@ pub mod updater;
 
 use eframe::egui;
 
+/// 64x64 RGBA pixels of the app logo, shown as the window/taskbar icon on
+/// desktop platforms so the logo is present even when the binary is run
+/// directly (e.g. from the release tarball without a desktop entry).
+const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../assets/icon64.rgba");
+
+fn window_icon() -> egui::IconData {
+    egui::IconData {
+        rgba: WINDOW_ICON_RGBA.to_vec(),
+        width: 64,
+        height: 64,
+    }
+}
+
 /// Runs the desktop application.
 pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: egui::ViewportBuilder::default()
             .with_title("RustyCache")
+            .with_icon(std::sync::Arc::new(window_icon()))
             .with_inner_size([880.0, 640.0])
             // Below ~700 px wide the UI switches to its compact (phone)
             // layout, so the desktop window can be shrunk down to that too.

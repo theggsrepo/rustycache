@@ -153,8 +153,10 @@ shortcut_base() { # scope (system|user)
 }
 
 # Creates a desktop-entry shortcut + icon for the RustyCache application menu.
-install_shortcut() { # exec_path scope (system|user)
-    local exec_path="$1" scope="$2" base apps_dir icon_dir desktop icon
+# `icon_source` is an optional local PNG (e.g. bundled in the release tarball);
+# when omitted the icon is fetched from the repository.
+install_shortcut() { # exec_path scope (system|user) [icon_source]
+    local exec_path="$1" scope="$2" icon_source="${3:-}" base apps_dir icon_dir desktop icon
     base="$(shortcut_base "$scope")"
     apps_dir="${base}/applications"
     icon_dir="${base}/icons/hicolor/256x256/apps"
@@ -174,7 +176,11 @@ Categories=System;Utility;FileTools;
 StartupNotify=true
 StartupWMClass=rustycache
 EOF
-    fetch_text "${RAW_URL}/packaging/icon.png" > "$icon" 2>/dev/null || true
+    if [[ -n "$icon_source" && -s "$icon_source" ]]; then
+        cp "$icon_source" "$icon"
+    else
+        fetch_text "${RAW_URL}/packaging/icon.png" > "$icon" 2>/dev/null || true
+    fi
     if [[ "$scope" == "system" ]]; then
         sudo mkdir -p "$apps_dir" "$icon_dir"
         sudo install -m644 "$desktop" "${apps_dir}/${APP}.desktop"
@@ -219,9 +225,11 @@ install_binary() {
         bin="$(find "$TMP" -type f -name "$APP" | head -n 1)"
     fi
     [[ -n "$bin" && -f "$bin" ]] || die "The release archive does not contain ${APP}."
+    local icon_src="${TMP}/stage/${APP}.png"
+    [[ -s "$icon_src" ]] || icon_src="$(find "$TMP" -maxdepth 2 -type f -name "${APP}.png" | head -n 1 || true)"
     say "Installing binary to /usr/local/bin/${APP}..."
     install_binary_atomically "$bin" "/usr/local/bin/${APP}"
-    install_shortcut "/usr/local/bin/${APP}" system
+    install_shortcut "/usr/local/bin/${APP}" system "$icon_src"
     say "Installed. Run: ${APP} (application menu entry created)"
 }
 
@@ -231,9 +239,10 @@ install_freebsd() {
     verify_download "${TMP}/${name}" "$name"
     tar -xzf "${TMP}/${name}" -C "$TMP"
     [[ -f "${TMP}/${APP}" ]] || die "The release archive does not contain ${APP}."
+    local icon_src="${TMP}/${APP}.png"
     say "Installing binary to /usr/local/bin/${APP}..."
     install_binary_atomically "${TMP}/${APP}" "/usr/local/bin/${APP}"
-    install_shortcut "/usr/local/bin/${APP}" system
+    install_shortcut "/usr/local/bin/${APP}" system "$icon_src"
     say "Installed. Run: ${APP} (application menu entry created)"
 }
 

@@ -34,6 +34,8 @@ jobs:
           mkdir -p "dist/stage"
           cp target/release/rustycache dist/stage/
           cp README.md dist/stage/
+          cp packaging/icon.png dist/stage/rustycache.png
+          cp packaging/rustycache.desktop dist/stage/rustycache.desktop
           tar -C dist -czf "dist/rustycache-${VER}-linux-x86_64.tar.gz" stage
           rm -rf dist/stage
           mv -f rustycache-*.AppImage dist/ 2>/dev/null || true
@@ -63,7 +65,7 @@ jobs:
         run: |
           $ver = if ("$env:GITHUB_REF_TYPE" -eq "tag") { "$env:GITHUB_REF_NAME" } else { "dev" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/release/rustycache.exe, README.md `
+          Compress-Archive -Path target/release/rustycache.exe, README.md, packaging/icon.ico `
             -DestinationPath "dist/rustycache-$ver-windows-x86_64.zip"
 
       - name: Build installer (.exe)
@@ -105,7 +107,11 @@ jobs:
             pkg install -y rust pkgconf libglvnd libX11 libXcursor libXrandr libXi libxkbcommon wayland
           run: |
             cargo build --release
-            tar -czf rustycache-freebsd-amd64.tar.gz -C target/release rustycache
+            mkdir -p stage
+            cp target/release/rustycache stage/
+            cp packaging/icon.png stage/rustycache.png
+            cp packaging/rustycache.desktop stage/rustycache.desktop
+            tar -czf rustycache-freebsd-amd64.tar.gz -C stage rustycache rustycache.png rustycache.desktop
 
       - name: Stage artifact
         run: |

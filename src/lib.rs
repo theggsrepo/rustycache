@@ -6,11 +6,15 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(target_os = "android")]
+pub mod android_shell;
 pub mod app;
 pub mod cleaner;
 pub mod cli;
 pub mod config;
 pub mod scanner;
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub mod shell_cache;
 pub mod shizuku;
 pub mod targets;
 pub mod updater;

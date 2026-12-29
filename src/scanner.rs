@@ -198,6 +198,12 @@ fn usable_parallelism() -> usize {
 /// Bu fonksiyon asla paniklemez ve asla `Err` yaymaz: okunamayan girdiler
 /// `errors` sayacına eklenir, eksik kök dizin `missing` olarak işaretlenir.
 fn scan_one(root: &PathBuf, tx: &Sender<ScanEvent>, age: AgeFilter) -> ScanResult {
+    // Android: other apps' cache dirs are unreadable for this process, so they
+    // are scanned as the Shizuku shell user.
+    #[cfg(target_os = "android")]
+    if crate::targets::is_shell_target(root) {
+        return crate::android_shell::scan(root, tx, age);
+    }
     let now = SystemTime::now();
     let mut result = ScanResult {
         path: root.clone(),

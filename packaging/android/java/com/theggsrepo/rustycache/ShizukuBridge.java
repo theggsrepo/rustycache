@@ -131,6 +131,15 @@ public final class ShizukuBridge {
         }
     }
 
+    /** 1 if the Shizuku binder is already held (no active request/pull). */
+    public static int connected() {
+        try {
+            return Shizuku.pingBinder() ? 1 : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     /** Human-readable connection details for the UI / bug reports. */
     public static String diagnose() {
         StringBuilder sb = new StringBuilder();

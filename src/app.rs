@@ -882,6 +882,9 @@ impl App {
             ShizukuState::Connected | ShizukuState::Failed(_) => {
                 if !shizuku::ping() {
                     self.shizuku = ShizukuState::NotRunning;
+                    // Other apps' cache targets were discovered/cleaned via
+                    // Shizuku; rebuild the list without the shell.
+                    self.refresh_targets();
                 }
             }
         }
@@ -1409,8 +1412,9 @@ impl App {
             });
     }
 
-    /// Android 11+ hides other apps' caches until "All files access" is
-    /// granted; this banner explains that and opens the settings screen.
+    /// Android 11+ hides other apps' cache folders (`Android/data`) even from
+    /// apps holding "All files access"; only the Shizuku shell user can read
+    /// them. This banner explains that while Shizuku is not connected.
     fn ui_access_banner(&mut self, ui: &mut egui::Ui) {
         egui::Frame::new()
             .fill(p().warn_bg)
@@ -1426,26 +1430,11 @@ impl App {
                 );
                 ui.label(
                     egui::RichText::new(
-                        "Android blocks access to other apps' cache folders until you allow \"All files access\" for RustyCache. The list refreshes automatically once it is granted.",
+                        "Android 11+ blocks Android/data for every app, even with \"All files access\". Connect to Shizuku above — other apps' cache folders are then listed and cleaned through the shell user. The list refreshes automatically once connected.",
                     )
                     .small()
                     .color(p().text),
                 );
-                ui.add_space(6.0);
-                let btn = egui::Button::new(egui::RichText::new("Allow access").strong().color(p().on_accent))
-                    .fill(p().warn)
-                    .corner_radius(CornerRadius::same(8));
-                if ui.add(btn).clicked() {
-                    self.summary = if targets::open_shared_storage_settings() {
-                        String::from(
-                            "Grant \"All files access\" in Settings, then come back — the list refreshes automatically.",
-                        )
-                    } else {
-                        String::from(
-                            "Could not open Settings. Open Settings → Apps → RustyCache → Permissions manually.",
-                        )
-                    };
-                }
             });
     }
 

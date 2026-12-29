@@ -17,6 +17,24 @@ pub const fn supported() -> bool {
     cfg!(target_os = "android")
 }
 
+/// True when the Shizuku binder is already held — no active request is
+/// made (unlike [`ping`], which triggers an active binder pull on a miss).
+pub fn connected() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::shizuku_connected()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        false
+    }
+}
+
+/// Quotes `value` as a single-quoted POSIX shell word.
+pub fn shell_quote(value: &str) -> String {
+    crate::shell_cache::shell_quote(value)
+}
+
 /// True when the Shizuku service is running and reachable.
 pub fn ping() -> bool {
     #[cfg(target_os = "android")]

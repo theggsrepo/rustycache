@@ -154,13 +154,10 @@ mod android {
     }
 
     /// Android'in kapsamlı depolama kısıtı şu anda `/sdcard/Android/data`'yı
-    /// gizliyor mu? (Android 11+, "Tüm dosyalara erişim" izni verilmemişse.)
+    /// gizliyor mu? Android 11+ bu dizini `MANAGE_EXTERNAL_STORAGE` izni
+    /// verilse bile uygulama sürecine kapatır (FUSE); yalnızca Shizuku kabuğu
+    /// okuyabilir. Android 10 ve altında listeleme doğrudan çalışır.
     pub(super) fn shared_storage_blocked() -> bool {
-        if crate::android::all_files_access_granted() == Some(true) {
-            return false;
-        }
-        // Probe: without the grant, listing Android/data fails with EACCES.
-        // On Android 9 and older it succeeds without any permission.
         let root = external_storage().join("Android/data");
         match std::fs::read_dir(&root) {
             Ok(_) => false,
@@ -188,34 +185,94 @@ mod android {
         p.is_dir().then_some(p)
     }
 
+    /// Android package name shape: dot-separated identifiers, no leading dot.
+    pub(super) fn valid_package(pkg: &str) -> bool {
+        !pkg.is_empty()
+            && !pkg.starts_with('.')
+            && pkg.contains('.')
+            && pkg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+    }
+
+    /// True when `path` is another app's cache dir:
+    /// `<external_storage>/Android/data/<pkg>/cache` (our own package excluded).
+    pub(super) fn is_other_app_cache(path: &Path) -> bool {
+        let data_root = external_storage().join("Android/data");
+        if !path.is_absolute() {
+            return false;
+        }
+        let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        if file != "cache" {
+            return false;
+        }
+        let Some(pkg_dir) = path.parent() else {
+            return false;
+        };
+        let Some(pkg) = pkg_dir.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        if !valid_package(pkg) || package_name().as_deref() == Some(pkg) {
+            return false;
+        }
+        pkg_dir.parent() == Some(data_root.as_path())
+    }
+
     /// Paylaşılan depolamadaki diğer uygulamaların `cache` klasörleri.
-    /// Erişilemeyenler (Android 11+ kısıtı) sessizce atlanır.
+    ///
+    /// Android 11+ FUSE katmanı `/sdcard/Android/data`'yı uygulama sürecine
+    /// kapalı tutar (`MANAGE_EXTERNAL_STORAGE` dahil), bu yüzden Shizuku
+    /// bağlıyken liste `sh` ile (kabuk kullanıcısı olarak) alınır. Android 10
+    /// ve altında doğrudan `read_dir` de çalışır; ikisi birleştirilir.
     pub(super) fn other_app_caches() -> Vec<Target> {
         let data_root = external_storage().join("Android/data");
         let own = package_name();
-        let Ok(entries) = std::fs::read_dir(&data_root) else {
-            return Vec::new();
-        };
-        let mut targets: Vec<Target> = entries
-            .flatten()
-            .filter_map(|e| {
+        let mut pkgs: Vec<String> = Vec::new();
+
+        if crate::shizuku::connected() {
+            let cmd = format!(
+                "for d in {}/*/cache; do [ -d \"$d\" ] && echo \"$d\"; done 2>/dev/null",
+                crate::shizuku::shell_quote(&data_root.to_string_lossy())
+            );
+            if let Ok(out) = crate::shizuku::run_command(&cmd) {
+                for line in out.lines() {
+                    let p = PathBuf::from(line.trim());
+                    if p.file_name().and_then(|n| n.to_str()) != Some("cache") {
+                        continue;
+                    }
+                    let Some(pkg_dir) = p.parent() else { continue };
+                    if pkg_dir.parent() != Some(data_root.as_path()) {
+                        continue;
+                    }
+                    if let Some(pkg) = pkg_dir.file_name().and_then(|n| n.to_str()) {
+                        if valid_package(pkg) {
+                            pkgs.push(pkg.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Ok(entries) = std::fs::read_dir(&data_root) {
+            for e in entries.flatten() {
                 let pkg = e.file_name().to_string_lossy().into_owned();
-                if own.as_deref() == Some(pkg.as_str()) || pkg.starts_with('.') {
-                    return None;
+                if valid_package(&pkg) && e.path().join("cache").is_dir() {
+                    pkgs.push(pkg);
                 }
-                let cache = e.path().join("cache");
-                if cache.is_dir() {
-                    Some(Target {
-                        path: cache,
-                        kind: TargetKind::DefaultUnselected,
-                    })
-                } else {
-                    None
-                }
+            }
+        }
+
+        pkgs.sort();
+        pkgs.dedup();
+        pkgs.retain(|p| own.as_deref() != Some(p.as_str()));
+        pkgs.into_iter()
+            .map(|pkg| Target {
+                path: data_root.join(pkg).join("cache"),
+                kind: TargetKind::DefaultUnselected,
             })
-            .collect();
-        targets.sort_by(|a, b| a.path.cmp(&b.path));
-        targets
+            .collect()
     }
 }
 
@@ -231,11 +288,31 @@ pub fn android_package() -> Option<String> {
     }
 }
 
+/// True when `path` is another app's cache directory on Android. Such paths
+/// cannot be read by this process (Android 11+ FUSE restriction) and are
+/// scanned/cleaned through the Shizuku shell instead.
+pub fn is_shell_target(path: &Path) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        android::is_other_app_cache(path)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Android 11+ "Tüm dosyalara erişim" izni verilmeden diğer uygulamaların
 /// önbelleklerinin gizlenip gizlenmediği. Diğer platformlarda her zaman `false`.
+/// Shizuku bağlıyken diğer uygulama önbellekleri kabuk üzerinden görülebildiği
+/// için `false` döner.
 pub fn shared_storage_blocked() -> bool {
     #[cfg(target_os = "android")]
     {
+        if crate::shizuku::connected() {
+            return false;
+        }
         android::shared_storage_blocked()
     }
     #[cfg(not(target_os = "android"))]

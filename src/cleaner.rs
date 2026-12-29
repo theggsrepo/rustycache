@@ -150,6 +150,14 @@ pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError
         missing: false,
     };
 
+    // Android: other apps' cache dirs are unreadable for this process, so
+    // they are measured and cleaned as the Shizuku shell user.
+    #[cfg(target_os = "android")]
+    if crate::targets::is_shell_target(root) {
+        ensure_not_protected(root)?;
+        return Ok(crate::android_shell::clean(root, opts, res));
+    }
+
     // 1) Kök dizin var mı, gerçekten dizin mi, sembolik bağ mı?
     let md = match fs::symlink_metadata(root) {
         Ok(md) => md,

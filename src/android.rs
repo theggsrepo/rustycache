@@ -298,6 +298,14 @@ fn with_activity<R>(
     })
 }
 
+/// True when the Shizuku binder is already held (no active binder request).
+pub fn shizuku_connected() -> bool {
+    let name = JNIString::new("connected");
+    with_activity(|env, activity| bridge_int(env, Some(activity), &name))
+        .map(|v| v > 0)
+        .unwrap_or(false)
+}
+
 /// Picks up the Java-side diagnostic message (if any) and stores it.
 fn record_java_error(msg: Option<String>) {
     if let Some(msg) = msg.filter(|s| !s.is_empty()) {

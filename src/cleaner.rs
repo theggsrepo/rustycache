@@ -129,11 +129,11 @@ impl std::error::Error for CleanError {}
 /// Hedef kök dizinin kendisi de temizlenir (ör. `~/.cache/yay` tümüyle
 /// kalkar; önbellekler yeniden oluşturulur).
 pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError> {
-    // Android has no FreeDesktop trash and the `trash` crate cannot work
+    // Android/iOS have no FreeDesktop trash and the `trash` crate cannot work
     // there, so trash requests fall back to permanent deletion.
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     let mode = DeleteMode::Permanent;
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let mode = opts.mode;
 
     let mut res = CleanResult {
@@ -193,7 +193,7 @@ pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError
         return Ok(res);
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     match mode {
         DeleteMode::Trash => {
             if opts.age.is_active() {
@@ -221,7 +221,7 @@ pub fn clean(root: &Path, opts: &CleanOptions) -> Result<CleanResult, CleanError
             delete_permanently(&canonical, &mut res, opts.age);
         }
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     delete_permanently(&canonical, &mut res, opts.age);
 
     Ok(res)
@@ -319,7 +319,7 @@ fn delete_permanently(canonical: &Path, res: &mut CleanResult, age: AgeFilter) {
 
 /// Trash-mode deletion with an age filter: every matching file is moved to
 /// the trash individually and directories are removed only when empty.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn trash_filtered(canonical: &Path, res: &mut CleanResult, age: AgeFilter) {
     let mut dirs: Vec<PathBuf> = Vec::new();
     let now = SystemTime::now();

@@ -37,7 +37,10 @@ fn window_icon() -> egui::IconData {
 /// Runs the desktop application.
 pub fn run() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
+        #[cfg(not(target_os = "ios"))]
         renderer: eframe::Renderer::Glow,
+        #[cfg(target_os = "ios")]
+        renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_title("RustyCache")
             .with_icon(std::sync::Arc::new(window_icon()))

@@ -1,0 +1,52 @@
+name: iOS release (jailbroken .ipa, beta)
+
+# Builds the jailbroken iPhone .ipa on a macOS runner and attaches it to the
+# GitHub Release for the tag. Kept separate from "Release builds" so a
+# temporarily unavailable macOS runner never blocks the other platforms.
+"on":
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    name: iOS (.ipa, jailbroken, beta)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install ldid
+        run: brew install ldid || true
+
+      - name: Build .ipa
+        run: ./packaging/ios/build-ipa.sh
+
+      - name: Verify version matches tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          strings target/aarch64-apple-ios/release/rustycache | grep -F "$VER" >/dev/null
+          unzip -p "dist/rustycache-${VER}-ios-arm64.ipa" Payload/RustyCache.app/Info.plist > /tmp/ios-info.plist
+          grep -q "<string>${VER}</string>" /tmp/ios-info.plist
+          echo "iOS app reports version $VER."
+
+      - name: Attach .ipa to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustycache-ios
+          path: dist/*.ipa

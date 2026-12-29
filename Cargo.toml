@@ -1,6 +1,6 @@
 [package]
 name = "rustycache"
-version = "1.1.8"
+version = "1.1.9"
 edition = "2024"
 build = "build.rs"
 
@@ -17,11 +17,20 @@ sha2 = "0.10"
 toml = "0.8"
 walkdir = "3.1.1"
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(all(not(target_os = "android"), not(target_os = "ios")))'.dependencies]
 dirs = "7.0.0"
 eframe = { version = "0.38.1", features = ["glow"] }
-# The `trash` crate has no Android backend (no FreeDesktop trash on Android).
+# The `trash` crate has no Android/iOS backend (no FreeDesktop trash there).
 trash = "5.4.2"
+
+# iOS (jailbroken .ipa): winit's UIKit backend + wgpu/Metal renderer (glutin's
+# OpenGL path is not available on iOS). No trash crate: deletion is permanent.
+[target.'cfg(target_os = "ios")'.dependencies]
+dirs = "7.0.0"
+eframe = { version = "0.38.1", default-features = false, features = [
+    "wgpu",
+    "default_fonts",
+] }
 
 # Android: NativeActivity glue (no AndroidX/GameActivity dependencies) with
 # the glow (OpenGL ES) renderer. `accesskit` is omitted because it is

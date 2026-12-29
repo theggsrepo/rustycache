@@ -8,15 +8,15 @@
 
 [![CI](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/ci.yml)
 [![Release builds](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml/badge.svg)](https://github.com/theggsrepo/rustycache/actions/workflows/release.yml)
-[![release](https://img.shields.io/badge/release-v1.1.8-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
+[![release](https://img.shields.io/badge/release-v1.1.9-89b4fa)](https://github.com/theggsrepo/rustycache/releases)
 [![status](https://img.shields.io/badge/status-stable-a6e3a1)](https://github.com/theggsrepo/rustycache/releases)
-[![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD%20%7C%20Android%20%7C%20macOS%20(beta)-313244)](#downloads)
+[![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20FreeBSD%20%7C%20Android%20%7C%20macOS%20(beta)%20%7C%20iOS%20jailbroken%20(beta)-313244)](#downloads)
 [![license](https://img.shields.io/badge/license-MIT-a6e3a1)](#license)
 
-> **RustyCache v1.1.8.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
+> **RustyCache v1.1.9.** Windows and Android builds are compiled by CI; dry-run is on by default — use it first and report any issues.
 
 A modern dark-themed GUI (built with [egui](https://github.com/emilk/egui)) for scanning and
-cleaning caches on Linux, Windows, FreeBSD and Android, with a **macOS beta** build. It scans in parallel on background threads,
+cleaning caches on Linux, Windows, FreeBSD and Android, with **macOS beta** and **jailbroken iOS (beta)** builds. It scans in parallel on background threads,
 so the UI never freezes — and it is deliberately conservative: **nothing is deleted without an
 explicit confirmation, and dry-run is on by default.**
 
@@ -57,22 +57,22 @@ curl -fsSL .../install.sh | bash -s -- --uninstall  # remove all versions, lefto
 ```
 
 Options: `--appimage`, `--binary`, `--source`, `--uninstall`, `--help`. The installer prints the
-release version it installs (`RustyCache 1.1.8 installer …`) and aborts on a checksum mismatch.
+release version it installs (`RustyCache 1.1.9 installer …`) and aborts on a checksum mismatch.
 
 ### Linux
 
 | Distro | Command |
 |---|---|
-| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.1.8_amd64.deb` |
-| Any Linux (AppImage) | `chmod +x rustycache-v1.1.8-x86_64.AppImage && ./rustycache-v1.1.8-x86_64.AppImage` |
-| Any Linux (tarball) | `tar xzf rustycache-1.1.8-linux-x86_64.tar.gz` then install `stage/rustycache` + `stage/rustycache.png` + `stage/rustycache.desktop` (see below) |
+| Debian / Ubuntu / Mint | `sudo apt install ./rustycache_1.1.9_amd64.deb` |
+| Any Linux (AppImage) | `chmod +x rustycache-v1.1.9-x86_64.AppImage && ./rustycache-v1.1.9-x86_64.AppImage` |
+| Any Linux (tarball) | `tar xzf rustycache-1.1.9-linux-x86_64.tar.gz` then install `stage/rustycache` + `stage/rustycache.png` + `stage/rustycache.desktop` (see below) |
 | Arch / CachyOS | An AUR `PKGBUILD` is included at [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) (not yet published to the AUR — build locally with `makepkg -si`, or use the tarball) |
 
 **Tarball install with logo and menu shortcut** — the archive contains the binary, `README.md`,
 the logo (`rustycache.png`) and a desktop entry (`rustycache.desktop`):
 
 ```sh
-tar xzf rustycache-1.1.8-linux-x86_64.tar.gz
+tar xzf rustycache-1.1.9-linux-x86_64.tar.gz
 sudo cp stage/rustycache /usr/local/bin/
 sudo cp stage/rustycache.png /usr/share/icons/hicolor/256x256/apps/
 sudo cp stage/rustycache.desktop /usr/share/applications/
@@ -84,15 +84,15 @@ window also embeds the logo as its taskbar/dock icon, so it shows even when run 
 **Installable AppImage** — register it in your application menu:
 
 ```sh
-./packaging/install-appimage.sh rustycache-v1.1.8-x86_64.AppImage   # menu entry + ~/.local/bin
+./packaging/install-appimage.sh rustycache-v1.1.9-x86_64.AppImage   # menu entry + ~/.local/bin
 ./packaging/install-appimage.sh --uninstall                         # remove again
 ```
 
 ### Windows
 
-- **Installer:** run `rustycache-setup-v1.1.8.exe` — installs to Program Files, adds Start-menu
+- **Installer:** run `rustycache-setup-v1.1.9.exe` — installs to Program Files, adds Start-menu
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
-- **Portable:** unzip `rustycache-v1.1.8-windows-x86_64.zip` (contains `rustycache.exe`, `README.md` and `icon.ico`) and run `rustycache.exe`.
+- **Portable:** unzip `rustycache-v1.1.9-windows-x86_64.zip` (contains `rustycache.exe`, `README.md` and `icon.ico`) and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
 - Windows builds link the C runtime statically — no Visual C++ Redistributable / `VCRUNTIME140.dll`
   is needed. CI verifies this on every build (`packaging/windows/check-crt-static.py`).
@@ -118,7 +118,7 @@ RustyCache for Android is a NativeActivity app (ARM64, Android 7.0+), signed wit
 key for sideloading:
 
 ```sh
-adb install rustycache-1.1.8-android-arm64.apk
+adb install rustycache-1.1.9-android-arm64.apk
 # or copy the .apk to the phone and open it (allow "Install unknown apps")
 ```
 
@@ -159,22 +159,39 @@ cd rustycache
 open dist/RustyCache.app
 ```
 
+### iOS — jailbroken devices (beta)
+
+A `.ipa` is attached to each release (`rustycache-<ver>-ios-arm64.ipa`) for **jailbroken iPhones**
+(TrollStore, Filza, or `ldid`/AppSync). It is NOT App Store / TestFlight — it is fake-signed with
+`platform-application` + `com.apple.private.security.no-sandbox` entitlements so it can run outside
+the usual sandbox on a jailbroken device.
+
+- Install with **TrollStore** (open the `.ipa` in Filza/TrollStore) or `ideviceinstaller -i` /
+  `ipainstaller` on a jailbroken device.
+- Uses the wgpu/Metal renderer and winit's UIKit backend; the phone layout (drawer, chips,
+  full-width actions, touch) is the same as the Android build.
+- iOS has no trash can: deletion is permanent (dry-run still defaults to on).
+- Exclude list, age filter, stats and themes work as on desktop (`config.toml` in the app container).
+- Minimum iOS 14, ARM64. Built by `.github/workflows/ios-release.yml` on a macOS runner
+  (`packaging/ios/build-ipa.sh`); the app icon is generated from `assets/logo.svg`.
+
 On macOS the usual `~/.cache` / tool-cache targets apply; Trash uses the macOS Trash, and
 self-updates are disabled.
 
 ## Downloads
 
-All packages are attached to the [**v1.1.8 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.1.8):
+All packages are attached to the [**v1.1.9 release**](https://github.com/theggsrepo/rustycache/releases/tag/v1.1.9):
 
 | Platform | Asset |
 |---|---|
-| Linux (Debian-like) | [`rustycache_1.1.8_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache_1.1.8_amd64.deb) |
-| Linux (any distro) | [`rustycache-v1.1.8-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-v1.1.8-x86_64.AppImage) · [`rustycache-1.1.8-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-1.1.8-linux-x86_64.tar.gz) |
-| Windows (installer) | [`rustycache-setup-v1.1.8.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-setup-v1.1.8.exe) |
-| Windows (portable) | [`rustycache-v1.1.8-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-v1.1.8-windows-x86_64.zip) |
-| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-freebsd-amd64.tar.gz) |
-| Android (ARM64) | [`rustycache-1.1.8-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-1.1.8-android-arm64.apk) |
-| macOS (beta) | [`rustycache-1.1.8-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.8/rustycache-1.1.8-macos-arm64.dmg) |
+| Linux (Debian-like) | [`rustycache_1.1.9_amd64.deb`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache_1.1.9_amd64.deb) |
+| Linux (any distro) | [`rustycache-v1.1.9-x86_64.AppImage`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-v1.1.9-x86_64.AppImage) · [`rustycache-1.1.9-linux-x86_64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-1.1.9-linux-x86_64.tar.gz) |
+| Windows (installer) | [`rustycache-setup-v1.1.9.exe`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-setup-v1.1.9.exe) |
+| Windows (portable) | [`rustycache-v1.1.9-windows-x86_64.zip`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-v1.1.9-windows-x86_64.zip) |
+| FreeBSD | [`rustycache-freebsd-amd64.tar.gz`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-freebsd-amd64.tar.gz) |
+| Android (ARM64) | [`rustycache-1.1.9-android-arm64.apk`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-1.1.9-android-arm64.apk) |
+| macOS (beta) | [`rustycache-1.1.9-macos-arm64.dmg`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-1.1.9-macos-arm64.dmg) |
+| iOS — jailbroken (beta) | [`rustycache-1.1.9-ios-arm64.ipa`](https://github.com/theggsrepo/rustycache/releases/download/v1.1.9/rustycache-1.1.9-ios-arm64.ipa) |
 | Checksums | `SHA256SUMS` — SHA-256 of every release asset (verified by the built-in updater) |
 
 Every tag (`v*`) triggers a fresh build of all packages via
@@ -411,6 +428,7 @@ repository** — configure them under Settings → Secrets and variables → Act
 | `packaging/install-appimage.sh` | installs an AppImage into the application menu |
 | `packaging/android/build-apk.sh` | `dist/rustycache-<ver>-android-arm64.apk` (cargo + NDK + aapt2/d8/apksigner, no Gradle) |
 | `packaging/macos/build-macos.sh` | `dist/RustyCache.app` + `rustycache-<ver>-macos-<arch>.zip` (beta, run on macOS) |
+| `packaging/ios/build-ipa.sh` | `dist/rustycache-<ver>-ios-arm64.ipa` (jailbroken beta, run on macOS with the iOS Rust target) |
 | `packaging/aur/PKGBUILD` | AUR package source (Arch) |
 | `packaging/windows/rustycache.nsi` | Windows installer script (built by CI with NSIS) |
 | `install.sh` | quick installer for `curl | bash` (checksum-verified `.deb` / binary / AppImage / source) |
@@ -434,6 +452,7 @@ assets/          logo.svg, icon64.rgba, fonts/Inter-*.ttf, screenshot.png, demo.
 packaging/       .desktop, deb/appimage/aur/nsis/android build files, icon.png
   android/       AndroidManifest.xml, res/, java/ (Shizuku bridge), build-apk.sh
   macos/         build-macos.sh (beta app bundle)
+  ios/           Info.plist, entitlements, app icons, build-ipa.sh (jailbroken beta)
 install.sh       universal TUI installer
 .github/         ci.yml, release.yml
 ```

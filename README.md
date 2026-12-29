@@ -75,6 +75,8 @@ release version it installs (`RustyCache 1.1.4 installer …`) and aborts on a c
   and desktop shortcuts, registers an uninstaller in Add/Remove Programs.
 - **Portable:** unzip `rustycache-v1.1.4-windows-x86_64.zip` and run `rustycache.exe`.
 - The binaries are unsigned: if SmartScreen warns, choose **More info → Run anyway**.
+- Windows builds link the C runtime statically — no Visual C++ Redistributable / `VCRUNTIME140.dll`
+  is needed. CI verifies this on every build (`packaging/windows/check-crt-static.py`).
 
 ### FreeBSD
 

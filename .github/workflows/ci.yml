@@ -29,3 +29,12 @@ jobs:
 
       - name: Test
         run: cargo test
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build
+
+      - name: Verify static C runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python packaging/windows/check-crt-static.py target/debug/rustycache.exe

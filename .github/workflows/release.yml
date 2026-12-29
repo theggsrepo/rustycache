@@ -54,6 +54,10 @@ jobs:
       - name: Build
         run: cargo build --release
 
+      - name: Verify static C runtime (no VCRUNTIME140.dll dependency)
+        shell: pwsh
+        run: python packaging/windows/check-crt-static.py target/release/rustycache.exe
+
       - name: Package portable zip
         shell: pwsh
         run: |
@@ -78,6 +82,7 @@ jobs:
           if ($info.ProductVersion -notlike "$ver*") {
             throw "Installer version metadata is '$($info.ProductVersion)', expected '$ver'"
           }
+          python packaging/windows/check-crt-static.py packaging/windows/rustycache-setup.exe
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Move-Item packaging/windows/rustycache-setup.exe "dist/rustycache-setup-$env:GITHUB_REF_NAME.exe" -ErrorAction Stop
 

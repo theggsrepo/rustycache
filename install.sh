@@ -135,8 +135,65 @@ verify_download() { # file asset_name
 install_binary_atomically() { # src dest
     local src="$1" dest="$2" staged
     staged="$(dirname "$dest")/.${APP}.new"
-    sudo install -Dm755 "$src" "$staged"
+    sudo mkdir -p "$(dirname "$dest")"
+    sudo install -m755 "$src" "$staged"
     sudo mv -f "$staged" "$dest"
+}
+
+# Base share dir for desktop entries/icons (system-wide or per-user).
+shortcut_base() { # scope (system|user)
+    if [[ "$1" == "system" ]]; then
+        case "$OS" in
+            FreeBSD) printf '%s\n' "/usr/local/share" ;;
+            *) printf '%s\n' "/usr/share" ;;
+        esac
+    else
+        printf '%s\n' "${HOME}/.local/share"
+    fi
+}
+
+# Creates a desktop-entry shortcut + icon for the RustyCache application menu.
+install_shortcut() { # exec_path scope (system|user)
+    local exec_path="$1" scope="$2" base apps_dir icon_dir desktop icon
+    base="$(shortcut_base "$scope")"
+    apps_dir="${base}/applications"
+    icon_dir="${base}/icons/hicolor/256x256/apps"
+    desktop="${TMP}/${APP}.desktop"
+    icon="${TMP}/${APP}.png"
+    cat > "$desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RustyCache
+GenericName=Cache Cleaner
+Comment=Scan and clean user and package caches with dry-run and trash support
+Exec=${exec_path}
+Icon=${APP}
+Terminal=false
+Categories=System;Utility;FileTools;
+StartupNotify=true
+StartupWMClass=rustycache
+EOF
+    fetch_text "${RAW_URL}/packaging/icon.png" > "$icon" 2>/dev/null || true
+    if [[ "$scope" == "system" ]]; then
+        sudo mkdir -p "$apps_dir" "$icon_dir"
+        sudo install -m644 "$desktop" "${apps_dir}/${APP}.desktop"
+        if [[ -s "$icon" ]]; then
+            sudo install -m644 "$icon" "${icon_dir}/${APP}.png"
+        fi
+        if have update-desktop-database; then
+            sudo update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
+        fi
+    else
+        mkdir -p "$apps_dir" "$icon_dir"
+        cp "$desktop" "${apps_dir}/${APP}.desktop"
+        if [[ -s "$icon" ]]; then
+            cp "$icon" "${icon_dir}/${APP}.png"
+        fi
+        if have update-desktop-database; then
+            update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
+        fi
+    fi
 }
 
 # ----------------------------------------------------------------------
@@ -164,7 +221,8 @@ install_binary() {
     [[ -n "$bin" && -f "$bin" ]] || die "The release archive does not contain ${APP}."
     say "Installing binary to /usr/local/bin/${APP}..."
     install_binary_atomically "$bin" "/usr/local/bin/${APP}"
-    say "Installed. Run: ${APP}"
+    install_shortcut "/usr/local/bin/${APP}" system
+    say "Installed. Run: ${APP} (application menu entry created)"
 }
 
 install_freebsd() {
@@ -175,41 +233,20 @@ install_freebsd() {
     [[ -f "${TMP}/${APP}" ]] || die "The release archive does not contain ${APP}."
     say "Installing binary to /usr/local/bin/${APP}..."
     install_binary_atomically "${TMP}/${APP}" "/usr/local/bin/${APP}"
-    say "Installed. Run: ${APP}"
+    install_shortcut "/usr/local/bin/${APP}" system
+    say "Installed. Run: ${APP} (application menu entry created)"
 }
 
 install_appimage() {
     local name="rustycache-v${VER}-x86_64.AppImage"
     local bin_dir="${HOME}/.local/bin"
-    local apps_dir="${HOME}/.local/share/applications"
-    local icon_dir="${HOME}/.local/share/icons/hicolor/256x256/apps"
     local target="${bin_dir}/${APP}.AppImage"
     download "${REPO_URL}/releases/download/${TAG}/${name}" "${TMP}/${name}" || die "Download failed."
     verify_download "${TMP}/${name}" "$name"
-    mkdir -p "$bin_dir" "$apps_dir" "$icon_dir"
+    mkdir -p "$bin_dir"
     install -m755 "${TMP}/${name}" "${target}.new"
     mv -f "${target}.new" "$target"
-    if fetch_text "${RAW_URL}/packaging/icon.png" > "${TMP}/icon.png" 2>/dev/null &&
-        [[ -s "${TMP}/icon.png" ]]; then
-        cp "${TMP}/icon.png" "${icon_dir}/${APP}.png"
-    fi
-    cat > "${apps_dir}/${APP}.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=RustyCache
-GenericName=Cache Cleaner
-Comment=Scan and clean user and package caches with dry-run and trash support
-Exec=${target}
-Icon=${APP}
-Terminal=false
-Categories=System;Utility;FileTools;
-StartupNotify=true
-StartupWMClass=rustycache
-EOF
-    if have update-desktop-database; then
-        update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
-    fi
+    install_shortcut "$target" user
     say "Installed AppImage to ${target} (menu entry: RustyCache)."
     say "Run: ${target}"
 }
@@ -221,7 +258,8 @@ install_source() {
     git clone --quiet --depth 1 --branch "$TAG" "$REPO_URL" "${TMP}/src"
     (cd "${TMP}/src" && cargo build --release)
     install_binary_atomically "${TMP}/src/target/release/${APP}" "/usr/local/bin/${APP}"
-    say "Installed. Run: ${APP}"
+    install_shortcut "/usr/local/bin/${APP}" system
+    say "Installed. Run: ${APP} (application menu entry created)"
 }
 
 uninstall() {
@@ -234,6 +272,13 @@ uninstall() {
     if [[ -f "/usr/local/bin/${APP}" ]]; then
         sudo rm -f "/usr/local/bin/${APP}"
     fi
+    local f
+    for f in "/usr/share/applications/${APP}.desktop" \
+        "/usr/share/icons/hicolor/256x256/apps/${APP}.png" \
+        "/usr/local/share/applications/${APP}.desktop" \
+        "/usr/local/share/icons/hicolor/256x256/apps/${APP}.png"; do
+        if [[ -f "$f" ]]; then sudo rm -f "$f"; fi
+    done
     rm -f "${HOME}/.local/bin/${APP}.AppImage" \
         "${HOME}/.local/share/applications/${APP}.desktop" \
         "${HOME}/.local/share/icons/hicolor/256x256/apps/${APP}.png"

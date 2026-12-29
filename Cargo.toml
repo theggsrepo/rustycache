@@ -1,7 +1,8 @@
 [package]
 name = "rustycache"
-version = "1.1.5"
+version = "1.1.6"
 edition = "2024"
+build = "build.rs"
 
 [lib]
 name = "rustycache"
@@ -36,3 +37,8 @@ eframe = { version = "0.38.1", default-features = false, features = [
 # JNI calls into the Java Shizuku bridge and the permission settings.
 jni = "0.22"
 winit = "0.30.13"
+
+# Embeds the .ico + version metadata into rustycache.exe on Windows MSVC
+# builds (see build.rs; it is a no-op on other targets).
+[build-dependencies]
+winresource = "0.1"

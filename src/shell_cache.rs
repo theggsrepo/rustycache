@@ -119,10 +119,14 @@ pub fn delete_command(root: &Path, age: AgeFilter) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::path::PathBuf;
+    #[cfg(unix)]
     use std::process::Command;
+    #[cfg(unix)]
     use std::time::SystemTime;
 
+    #[cfg(unix)]
     fn run(cmd: &str) -> Result<String, String> {
         let out = Command::new("sh")
             .arg("-c")
@@ -140,6 +144,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn temp_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "shell-cache-test-{}-{}-{}",
@@ -155,6 +160,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     fn set_mtime_days_ago(path: &Path, days: u64) {
         let mtime = SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
         let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();

@@ -42,7 +42,10 @@ and installs the native package for your system:
 | Any other OS/arch | built from the tagged source with `cargo` + same shortcut |
 
 All desktop installs create a **RustyCache** entry in the application menu (with logo) that runs the
-installed binary/AppImage; `--uninstall` removes the binary, the AppImage and the menu entry/icon.
+installed binary/AppImage. `--uninstall` stops running instances and removes **every RustyCache version it
+can find** — package-manager installs, `/usr/local/bin`, `/usr/bin`, `/opt/rustycache`, `~/.local/bin`,
+`~/.cargo/bin`, leftover binaries/AppImages in `~/Downloads`/`~/Applications`/`~/Desktop` and PATH,
+all menu entries/icons and `~/.config/rustycache` (including old v0.1.0 curl installs).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.sh | bash
@@ -50,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/theggsrepo/rustycache/main/install.
 # other modes
 curl -fsSL .../install.sh | bash -s -- --appimage   # AppImage + menu entry in ~/.local/bin (self-updating)
 curl -fsSL .../install.sh | bash -s -- --source     # build from source
-curl -fsSL .../install.sh | bash -s -- --uninstall  # remove package/binary/AppImage/menu entry
+curl -fsSL .../install.sh | bash -s -- --uninstall  # remove all versions, leftovers, shortcuts and config
 ```
 
 Options: `--appimage`, `--binary`, `--source`, `--uninstall`, `--help`. The installer prints the

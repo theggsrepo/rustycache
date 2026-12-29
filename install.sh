@@ -263,29 +263,107 @@ install_source() {
 }
 
 uninstall() {
-    say "Removing RustyCache..."
+    say "Removing RustyCache (all installed versions)..."
+    local p f dir
+
+    # Stop running instances first — an old window keeps running from memory
+    # and looks like the old version is still installed.
+    if have pkill; then
+        pkill -x "$APP" 2>/dev/null || true
+        pkill -f "/${APP}\.AppImage" 2>/dev/null || true
+    fi
+
+    # 1) Package-manager installs
     if have pacman && pacman -Qi "$APP" >/dev/null 2>&1; then
-        sudo pacman -Rns --noconfirm "$APP"
-    elif have dpkg && dpkg -s "$APP" >/dev/null 2>&1; then
-        sudo apt-get remove -y "$APP"
+        sudo pacman -Rns --noconfirm "$APP" || true
     fi
-    if [[ -f "/usr/local/bin/${APP}" ]]; then
-        sudo rm -f "/usr/local/bin/${APP}"
+    if have dpkg && dpkg -s "$APP" >/dev/null 2>&1; then
+        sudo apt-get remove -y "$APP" || sudo dpkg -r "$APP" || true
     fi
-    local f
-    for f in "/usr/share/applications/${APP}.desktop" \
-        "/usr/share/icons/hicolor/256x256/apps/${APP}.png" \
-        "/usr/local/share/applications/${APP}.desktop" \
-        "/usr/local/share/icons/hicolor/256x256/apps/${APP}.png"; do
-        if [[ -f "$f" ]]; then sudo rm -f "$f"; fi
+    if have rpm && rpm -q "$APP" >/dev/null 2>&1; then
+        sudo rpm -e "$APP" || true
+    fi
+    if have cargo; then
+        cargo uninstall "$APP" >/dev/null 2>&1 || true
+    fi
+
+    # 2) Known system locations (v0.1.0 curl installer, tarball, .deb, source)
+    local sys_paths=(
+        "/usr/local/bin/${APP}"
+        "/usr/local/bin/.${APP}.new"
+        "/usr/bin/${APP}"
+        "/bin/${APP}"
+        "/opt/${APP}"
+        "/usr/local/lib/${APP}"
+        "/usr/lib/${APP}"
+        "/usr/local/etc/${APP}"
+        "/usr/share/applications/${APP}.desktop"
+        "/usr/local/share/applications/${APP}.desktop"
+        "/usr/share/icons/hicolor/256x256/apps/${APP}.png"
+        "/usr/local/share/icons/hicolor/256x256/apps/${APP}.png"
+    )
+    for p in "${sys_paths[@]}"; do
+        if [[ -e "$p" || -L "$p" ]]; then
+            sudo rm -rf -- "$p" && say "Removed $p"
+        fi
     done
-    rm -f "${HOME}/.local/bin/${APP}.AppImage" \
-        "${HOME}/.local/share/applications/${APP}.desktop" \
-        "${HOME}/.local/share/icons/hicolor/256x256/apps/${APP}.png"
+
+    # 3) Leftover binaries / AppImages from any version in PATH and common
+    #    install dirs (e.g. rustycache-v0.1.0-x86_64.AppImage in ~/Downloads,
+    #    an old copy in ~/.local/bin or ~/.cargo/bin).
+    local scan_dirs=()
+    local old_ifs="$IFS"
+    IFS=':'
+    for dir in ${PATH:-}; do scan_dirs+=("$dir"); done
+    IFS="$old_ifs"
+    scan_dirs+=(
+        "/usr/local/bin" "/usr/bin" "/bin"
+        "${HOME}/.local/bin" "${HOME}/bin" "${HOME}/.cargo/bin"
+        "${HOME}/Applications" "${HOME}/Downloads" "${HOME}/Desktop"
+    )
+    local -A seen=()
+    for dir in "${scan_dirs[@]}"; do
+        [[ -n "$dir" && -d "$dir" ]] || continue
+        [[ -n "${seen[$dir]:-}" ]] && continue
+        seen[$dir]=1
+        while IFS= read -r -d '' f; do
+            [[ -e "$f" || -L "$f" ]] || continue
+            if [[ -w "$(dirname "$f")" ]]; then
+                rm -rf -- "$f" && say "Removed $f"
+            else
+                sudo rm -rf -- "$f" && say "Removed $f"
+            fi
+        done < <(find "$dir" -maxdepth 1 \( -iname "${APP}" -o -iname "${APP}.*" -o -iname "${APP}-*" -o -iname "${APP}_*" -o -iname "RustyCache*" \) -print0 2>/dev/null)
+    done
+
+    # 4) User shortcuts / icons and any desktop entry that launches RustyCache
+    rm -f "${HOME}/.local/share/applications/${APP}.desktop" \
+        "${HOME}/.local/share/icons/hicolor/256x256/apps/${APP}.png" \
+        "${HOME}/.local/bin/.${APP}.AppImage.new"
+    if [[ -d "${HOME}/.local/share/applications" ]]; then
+        while IFS= read -r -d '' f; do
+            rm -f -- "$f" && say "Removed $f"
+        done < <(find "${HOME}/.local/share/applications" -maxdepth 1 -name '*.desktop' -print0 2>/dev/null |
+            while IFS= read -r -d '' d; do
+                if grep -qi "$APP" "$d" 2>/dev/null; then printf '%s\0' "$d"; fi
+            done)
+    fi
+
+    # 5) User config from any version (old settings.txt / config.toml)
+    if [[ -d "${HOME}/.config/${APP}" ]]; then
+        rm -rf -- "${HOME}/.config/${APP}" && say "Removed ${HOME}/.config/${APP}"
+    fi
+
+    hash -r 2>/dev/null || true
     if have update-desktop-database; then
         update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
     fi
-    say "Removed."
+    local leftover
+    leftover="$(command -v "$APP" 2>/dev/null || true)"
+    if [[ -n "$leftover" ]]; then
+        say "Note: '$APP' still resolves to $leftover — run 'hash -r' or open a new terminal."
+    fi
+    say "All RustyCache versions removed."
 }
 
 # ----------------------------------------------------------------------
